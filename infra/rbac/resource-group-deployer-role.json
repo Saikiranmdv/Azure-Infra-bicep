@@ -1,0 +1,14 @@
+{
+  "Name": "Security Automation Foundation Resource Group Deployer",
+  "IsCustom": true,
+  "Description": "Phase 1 resource group create/update and ARM deployment operations. No RG deletion, resource service writes, or access delegation.",
+  "Actions": [
+    "Microsoft.Resources/*/read",
+    "Microsoft.Resources/subscriptions/resourceGroups/write",
+    "Microsoft.Resources/deployments/*"
+  ],
+  "NotActions": [],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": []
+}

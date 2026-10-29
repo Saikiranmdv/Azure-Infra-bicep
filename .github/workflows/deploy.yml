@@ -1,0 +1,88 @@
+name: Deploy infrastructure
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions: {}
+
+# All production deployments share one lock, including manual runs. Never cancel
+# a running ARM deployment. GitHub may replace older pending runs with newer ones.
+concurrency:
+  group: bicep-production
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Production preflight
+    # Also prevent manual dispatch from a feature branch.
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_validate-bicep.yml
+    with:
+      run-azure-checks: true
+      deployment-location: ${{ vars.AZURE_DEPLOYMENT_LOCATION || 'eastus' }}
+
+  deploy:
+    name: Deploy approved production infrastructure
+    needs: plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # Configure required reviewers, prevent self-review and allow only main in Settings.
+    # YAML alone does not configure those protections. Review the plan artifact first.
+    environment:
+      name: production
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash --noprofile --norc -euo pipefail {0}
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      DEPLOYMENT_LOCATION: ${{ vars.AZURE_DEPLOYMENT_LOCATION || 'eastus' }}
+      DEPLOYMENT_NAME: infra-${{ github.run_id }}-${{ github.run_attempt }}
+      PARAMETER_FILE: infra/bicep/parameters/main.prod.bicepparam
+      VALIDATION_LEVEL: Provider
+      AZURE_CORE_NO_COLOR: 'true'
+    steps:
+      - name: Check out the approved commit without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify required Azure production environment variables
+        run: |
+          : "${AZURE_CLIENT_ID:?Configure production AZURE_CLIENT_ID.}"
+          : "${AZURE_TENANT_ID:?Configure AZURE_TENANT_ID.}"
+          : "${AZURE_SUBSCRIPTION_ID:?Configure AZURE_SUBSCRIPTION_ID.}"
+      - name: Install the pinned compiler and compile the approved commit
+        run: |
+          bash scripts/setup-bicep.sh
+          bash scripts/validate.sh lint
+      - name: Authenticate using the production environment OIDC identity
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0 (azure/login@v2)
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Revalidate permissions, refresh what-if and deploy the subscription synchronously
+        run: bash scripts/deploy.sh
+      - name: Publish the final preview in the deployment summary
+        if: always() && hashFiles('.build/reports/what-if.md') != ''
+        run: cat .build/reports/what-if.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain production deployment evidence
+        if: always() && hashFiles('.build/reports/*') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: production-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .build/reports/
+          retention-days: 30
+          if-no-files-found: error

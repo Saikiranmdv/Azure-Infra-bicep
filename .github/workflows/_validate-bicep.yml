@@ -1,0 +1,120 @@
+# Shared by PR checks and the production pipeline. No deployment write identity is used here.
+name: Reusable Bicep validation
+
+on:
+  workflow_call:
+    inputs:
+      run-azure-checks:
+        description: Allow Azure preflight using the limited preview identity.
+        type: boolean
+        default: false
+      parameter-file:
+        type: string
+        default: infra/bicep/parameters/main.prod.bicepparam
+      deployment-location:
+        type: string
+        default: eastus
+
+permissions: {}
+
+jobs:
+  lint:
+    name: Lint and compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash --noprofile --norc -euo pipefail {0}
+    steps:
+      # Pin actions to immutable commits; Dependabot proposes updates.
+      - name: Check out the exact workflow commit without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install the pinned Bicep compiler and check Azure CLI compatibility
+        run: bash scripts/setup-bicep.sh
+      - name: Lint all templates and compile templates and parameters without Azure access
+        run: bash scripts/validate.sh lint
+      - name: Check helper syntax and exercise preview and deployment failure handling
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          python3 -m unittest discover -s tests -v
+
+  preview:
+    name: Azure validation and what-if
+    needs: lint
+    if: inputs.run-azure-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    defaults:
+      run:
+        shell: bash --noprofile --norc -euo pipefail {0}
+    env:
+      # IDs are non-secret repository variables. The production ID is environment scoped.
+      AZURE_CLIENT_ID: ${{ vars.AZURE_PREVIEW_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      DEPLOYMENT_LOCATION: ${{ inputs.deployment-location }}
+      PARAMETER_FILE: ${{ inputs.parameter-file }}
+      DEPLOYMENT_NAME: preview-${{ github.run_id }}-${{ github.run_attempt }}
+      # Azure CLI >= 2.76 supports resource-provider validation without deploy rights.
+      VALIDATION_LEVEL: ProviderNoRbac
+      AZURE_CORE_NO_COLOR: 'true'
+    steps:
+      - name: Check out the exact workflow commit without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify required Azure repository variables
+        run: |
+          : "${AZURE_CLIENT_ID:?Configure AZURE_PREVIEW_CLIENT_ID.}"
+          : "${AZURE_TENANT_ID:?Configure AZURE_TENANT_ID.}"
+          : "${AZURE_SUBSCRIPTION_ID:?Configure AZURE_SUBSCRIPTION_ID.}"
+      - name: Install the pinned Bicep compiler and compile the current commit
+        run: |
+          bash scripts/setup-bicep.sh
+          bash scripts/validate.sh lint
+      - name: Authenticate to Azure with the preview OIDC identity
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0 (azure/login@v2)
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Validate the subscription template with Azure resource providers
+        run: bash scripts/validate.sh validate
+      - name: Preview subscription changes and block deletion or unsupported changes
+        run: bash scripts/validate.sh what-if
+      - name: Publish the formatted preview in the workflow summary
+        if: always() && hashFiles('.build/reports/what-if.md') != ''
+        run: cat .build/reports/what-if.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Create or update the what-if comment on trusted pull requests
+        if: always() && github.event_name == 'pull_request' && hashFiles('.build/reports/what-if.md') != ''
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('.build/reports/what-if.md', 'utf8');
+            const params = { ...context.repo, issue_number: context.issue.number };
+            const comments = await github.paginate(github.rest.issues.listComments, params);
+            const existing = comments.find(c => c.user.login === 'github-actions[bot]' &&
+              c.body?.includes('<!-- bicep-what-if -->'));
+            if (existing) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...params, body });
+            }
+      - name: Retain validation and what-if evidence even when preflight fails
+        if: always() && hashFiles('.build/reports/*') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .build/reports/
+          retention-days: 14
+          if-no-files-found: error

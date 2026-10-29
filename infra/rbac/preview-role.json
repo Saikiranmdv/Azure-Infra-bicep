@@ -1,0 +1,14 @@
+{
+  "Name": "Security Automation Foundation Preview",
+  "IsCustom": true,
+  "Description": "Phase 1 read-only preflight with ProviderNoRbac. No resource or deployment writes.",
+  "Actions": [
+    "Microsoft.Resources/*/read",
+    "Microsoft.Resources/deployments/validate/action",
+    "Microsoft.Resources/deployments/whatIf/action"
+  ],
+  "NotActions": [],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": []
+}

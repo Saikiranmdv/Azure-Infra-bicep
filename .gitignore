@@ -1,0 +1,9 @@
+# Compiled infrastructure and deployment evidence are CI artifacts.
+.build/
+infra/bicep/**/*.json
+!infra/bicep/**/bicepconfig.json
+.azure/
+.env
+.DS_Store
+__pycache__/
+docs
