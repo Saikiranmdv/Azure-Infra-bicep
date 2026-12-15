@@ -44,6 +44,28 @@ Start with [OIDC and production setup](docs/azure-oidc-setup.md), then review
 are changed simply by adding these files. Create the protected `production` environment
 before enabling deployment; declaring an environment in YAML does not create approvals.
 
+## Deploy after merging to main
+
+The pipeline is [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml):
+
+1. Merge a PR into `main`. The push event starts Bicep lint/build, Azure template
+   validation and subscription what-if using the preview identity.
+2. The workflow checks that `production` has required reviewers. It fails if the
+   environment is missing, its configuration cannot be read, or no reviewers are set.
+3. The deployment waits for approval. In the Actions run, inspect the what-if summary
+   and `preview-<run-id>-<attempt>` artifact, then select **Review deployments →
+   production → Approve and deploy**. Select **Reject** to stop it.
+4. After approval, the job signs in with the production OIDC identity, repeats full
+   validation and what-if, and deploys. Failed checks block deployment.
+
+Configure **Settings → Environments → production → Required reviewers** before the
+first run. Enable prevent self-review and disable administrator bypass as appropriate,
+and restrict deployment branches to `main`. Required-reviewer availability depends on
+your repository visibility and GitHub plan; see [GitHub's environment protections](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
+Protect `main` to require PR merges; otherwise direct pushes also trigger this pipeline.
+The existing **Run workflow** option on `main` follows the same checks and approval gate.
+Azure variable and federation requirements are listed in the [OIDC setup guide](docs/azure-oidc-setup.md).
+
 ## Local validation
 
 With Azure CLI >= 2.76.0 on PATH:
