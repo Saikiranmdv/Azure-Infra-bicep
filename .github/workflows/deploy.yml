@@ -1,6 +1,8 @@
 name: Deploy infrastructure
 
 on:
+  # A merged PR updates main, including squash/rebase merges. Protect main to
+  # require PRs; this event also runs if direct pushes to main are permitted.
   push:
     branches: [main]
   workflow_dispatch: {}
@@ -15,7 +17,7 @@ concurrency:
 
 jobs:
   plan:
-    name: Production preflight
+    name: Bicep lint, validation and what-if
     # Also prevent manual dispatch from a feature branch.
     if: github.ref == 'refs/heads/main'
     permissions:
@@ -27,9 +29,55 @@ jobs:
       run-azure-checks: true
       deployment-location: ${{ vars.AZURE_DEPLOYMENT_LOCATION || 'eastus' }}
 
+  verify-approval:
+    name: Verify production requires manual approval
+    needs: plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # Read the environment configuration; this job cannot change its rules.
+      actions: read
+    steps:
+      # Declaring environment: production alone does not enable required reviewers.
+      # Fail before scheduling the deployment if the manual approval rule is absent.
+      - name: Check required reviewers and publish approval instructions
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            let production;
+            try {
+              const response = await github.rest.repos.getEnvironment({
+                ...context.repo,
+                environment_name: 'production'
+              });
+              production = response.data;
+            } catch (error) {
+              core.setFailed(`Cannot verify the production environment (HTTP ${error.status ?? 'unknown'}). ` +
+                'Create it in Settings > Environments, configure Required reviewers, ' +
+                'and allow this workflow Actions read permission.');
+              return;
+            }
+            const reviewers = production.protection_rules?.find(
+              rule => rule.type === 'required_reviewers'
+            )?.reviewers;
+            if (!Array.isArray(reviewers) || reviewers.length === 0) {
+              core.setFailed('Deployment blocked: production must have at least one Required reviewer. ' +
+                'Configure Settings > Environments > production before rerunning.');
+              return;
+            }
+            await core.summary
+              .addHeading('Manual production approval required')
+              .addRaw(`Bicep checks and what-if passed for commit ${context.sha}.\n\n`)
+              .addRaw(`Review artifact preview-${context.runId}-${process.env.GITHUB_RUN_ATTEMPT} ` +
+                'and the what-if job summary in this workflow run.\n\n')
+              .addRaw('Select Review deployments > production > Approve and deploy to proceed, ' +
+                'or Reject to stop the deployment.\n')
+              .write();
+
   deploy:
     name: Deploy approved production infrastructure
-    needs: plan
+    needs: [plan, verify-approval]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -37,6 +85,7 @@ jobs:
     # YAML alone does not configure those protections. Review the plan artifact first.
     environment:
       name: production
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     permissions:
       contents: read
       id-token: write
