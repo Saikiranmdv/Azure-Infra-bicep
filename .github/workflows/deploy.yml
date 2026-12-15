@@ -5,7 +5,16 @@ on:
   # require PRs; this event also runs if direct pushes to main are permitted.
   push:
     branches: [main]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'production: configured infrastructure; smoke-test: one isolated empty resource group'
+        required: true
+        type: choice
+        default: production
+        options:
+          - production
+          - smoke-test
 
 permissions: {}
 
@@ -27,6 +36,7 @@ jobs:
     uses: ./.github/workflows/_validate-bicep.yml
     with:
       run-azure-checks: true
+      parameter-file: ${{ github.event_name == 'workflow_dispatch' && inputs.target == 'smoke-test' && 'infra/bicep/parameters/main.smoke.bicepparam' || 'infra/bicep/parameters/main.prod.bicepparam' }}
       deployment-location: ${{ vars.AZURE_DEPLOYMENT_LOCATION || 'eastus' }}
 
   verify-approval:
@@ -98,7 +108,7 @@ jobs:
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       DEPLOYMENT_LOCATION: ${{ vars.AZURE_DEPLOYMENT_LOCATION || 'eastus' }}
       DEPLOYMENT_NAME: infra-${{ github.run_id }}-${{ github.run_attempt }}
-      PARAMETER_FILE: infra/bicep/parameters/main.prod.bicepparam
+      PARAMETER_FILE: ${{ github.event_name == 'workflow_dispatch' && inputs.target == 'smoke-test' && 'infra/bicep/parameters/main.smoke.bicepparam' || 'infra/bicep/parameters/main.prod.bicepparam' }}
       VALIDATION_LEVEL: Provider
       AZURE_CORE_NO_COLOR: 'true'
     steps:
