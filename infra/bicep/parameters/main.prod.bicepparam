@@ -2,6 +2,8 @@ using '../main.bicep'
 
 param environment = 'prod'
 
+param automationAccountName = 'aa-security-automation-prod'
+
 // Keep the original name to manage the existing resource group in place.
 param resourceGroups = [
   {

@@ -1,0 +1,13 @@
+{
+  "Name": "Security Automation Subscription Deployment Operator",
+  "IsCustom": true,
+  "Description": "ARM subscription deployment operations only. Resource writes are granted separately on the environment resource group.",
+  "Actions": [
+    "Microsoft.Resources/*/read",
+    "Microsoft.Resources/deployments/*"
+  ],
+  "NotActions": [],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": []
+}

@@ -1,0 +1,40 @@
+name: Deploy development infrastructure
+
+on:
+  # Feature PR merges update dev; branch protection must prohibit direct pushes.
+  push:
+    branches: [dev]
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: bicep-development
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Development lint, validation and what-if
+    if: github.ref == 'refs/heads/dev'
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_validate-bicep.yml
+    with:
+      run-azure-checks: true
+      parameter-file: infra/bicep/parameters/main.dev.bicepparam
+      deployment-location: ${{ vars.AZURE_DEPLOYMENT_LOCATION || 'eastus' }}
+
+  deploy:
+    name: Deploy development after successful preflight
+    needs: plan
+    if: github.ref == 'refs/heads/dev'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_deploy-bicep.yml
+    with:
+      environment: development
+      parameter-file: infra/bicep/parameters/main.dev.bicepparam
+      deployment-location: ${{ vars.AZURE_DEPLOYMENT_LOCATION || 'eastus' }}
