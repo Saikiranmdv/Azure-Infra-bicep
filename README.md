@@ -66,14 +66,9 @@ Protect `main` to require PR merges; otherwise direct pushes also trigger this p
 The existing **Run workflow** option on `main` follows the same checks and approval gate.
 Azure variable and federation requirements are listed in the [OIDC setup guide](docs/azure-oidc-setup.md).
 
-To test the pipeline with a small resource, select **Run workflow → branch main →
-target smoke-test**. This uses `main.smoke.bicepparam` to create only the empty resource
-group `rg-security-automation-cicd-smoke` in `eastus`, with test/governance tags. It uses
-the same OIDC identities, validation, what-if and production approval gate as the normal
-deployment. Pushes to `main` continue to select the production parameters. Inspect the
-preview before approving; a missing approval configuration blocks the test as well.
-The test group remains after deployment until explicitly deleted; removing it from the
-parameter file does not delete it.
+Both merges into `main` and manual **Run workflow** executions use
+`infra/bicep/parameters/main.prod.bicepparam`. Review the predicted production changes
+in the what-if summary before approving the deployment.
 
 ## Local validation
 
