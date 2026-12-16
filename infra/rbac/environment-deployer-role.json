@@ -1,0 +1,16 @@
+{
+  "Name": "Security Automation Environment Deployer",
+  "IsCustom": true,
+  "Description": "Manage the existing environment resource group and its Automation Accounts. Assign only on that resource group.",
+  "Actions": [
+    "Microsoft.Resources/subscriptions/resourceGroups/read",
+    "Microsoft.Resources/subscriptions/resourceGroups/write",
+    "Microsoft.Resources/deployments/*",
+    "Microsoft.Automation/automationAccounts/read",
+    "Microsoft.Automation/automationAccounts/write"
+  ],
+  "NotActions": [],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": []
+}

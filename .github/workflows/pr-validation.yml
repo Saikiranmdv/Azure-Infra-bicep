@@ -2,7 +2,7 @@ name: PR validation
 
 on:
   pull_request:
-    branches: [main]
+    branches: [dev, main]
 
 # New commits supersede old previews for the same PR.
 concurrency:
@@ -12,8 +12,27 @@ concurrency:
 permissions: {}
 
 jobs:
+  promotion-policy:
+    name: Verify branch promotion path
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require production promotion to originate from this repository's dev branch
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            if (pr.base.ref === 'main' &&
+                (pr.head.ref !== 'dev' || pr.head.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}`)) {
+              core.setFailed('Promote production changes through a dev → main PR. Feature and dependency PRs must target dev.');
+              return;
+            }
+            core.info(`Accepted promotion path: ${pr.head.ref} → ${pr.base.ref}`);
+
   validate:
     name: Validate Bicep
+    needs: promotion-policy
     permissions:
       contents: read
       id-token: write
@@ -23,6 +42,7 @@ jobs:
       # Fork and Dependabot PRs receive local lint/build only. Never use pull_request_target
       # to execute PR code with Azure access. Same-repository authors must be trusted.
       run-azure-checks: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+      parameter-file: ${{ github.base_ref == 'dev' && 'infra/bicep/parameters/main.dev.bicepparam' || 'infra/bicep/parameters/main.prod.bicepparam' }}
       deployment-location: ${{ vars.AZURE_DEPLOYMENT_LOCATION || 'eastus' }}
 
   explain-local-only-checks:

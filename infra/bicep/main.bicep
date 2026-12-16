@@ -20,6 +20,11 @@ param resourceGroups resourceGroupConfiguration[]
 @description('Additional organization tags. Mandatory governance tags take precedence.')
 param tags object = {}
 
+@description('Name of the Automation Account created in the first resource group.')
+@minLength(6)
+@maxLength(50)
+param automationAccountName string
+
 var governanceTags = {
   Environment: environment
   ManagedBy: 'bicep'
@@ -35,6 +40,19 @@ module groups './modules/resourceGroup.bicep' = [for (group, index) in resourceG
   }
 }]
 
+// The scope uses a name known before deployment, which also helps what-if expand it.
+// The explicit dependency creates/updates the group before its child deployment.
+module automationAccount './modules/automation/automationAccount.bicep' = {
+  name: '${deployment().name}-automation'
+  scope: resourceGroup(resourceGroups[0].name)
+  params: {
+    name: automationAccountName
+    location: resourceGroups[0].location
+    tags: union(tags, resourceGroups[0].?tags ?? {}, governanceTags)
+  }
+  dependsOn: [groups[0]]
+}
+
 @description('Stable contracts for resource-group-scoped Phase 2 orchestrators.')
 output resourceGroupDetails array = [for (group, index) in resourceGroups: {
   name: groups[index].outputs.name
@@ -47,3 +65,6 @@ output resourceGroupDetails array = [for (group, index) in resourceGroups: {
 output resourceGroupName string = groups[0].outputs.name
 output resourceGroupId string = groups[0].outputs.id
 output location string = groups[0].outputs.location
+
+output automationAccountId string = automationAccount.outputs.id
+output automationAccountPrincipalId string = automationAccount.outputs.principalId
