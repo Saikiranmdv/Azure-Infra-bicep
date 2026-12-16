@@ -37,8 +37,11 @@ ensure_role() {
 
 ensure_assignment() {
   local principal="$1" role="$2" target_scope="$3" existing attempt
-  existing="$(az role assignment list --scope "$target_scope" --all \
-    --query "[?principalId=='$principal' && ends_with(roleDefinitionId, '/$role')].id | [0]" --output tsv)"
+  # --all cannot be combined with --scope. Query this exact scope and principal;
+  # no Graph display-name enrichment is needed for an existence check.
+  existing="$(az role assignment list --scope "$target_scope" --assignee-object-id "$principal" \
+    --fill-principal-name false --fill-role-definition-name false \
+    --query "[?ends_with(roleDefinitionId, '/$role')].id | [0]" --output tsv)"
   [[ -z "$existing" ]] || return 0
   for attempt in 1 2 3 4 5; do
     if az role assignment create --assignee-object-id "$principal" \
