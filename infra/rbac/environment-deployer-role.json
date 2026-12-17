@@ -8,8 +8,8 @@
     "Microsoft.Resources/deployments/*",
     "Microsoft.Automation/automationAccounts/read",
     "Microsoft.Automation/automationAccounts/write",
-    "Microsoft.Automation/automationAccounts/runtimeEnvironments/read",
-    "Microsoft.Automation/automationAccounts/runtimeEnvironments/write",
+    "Microsoft.Automation/automationAccounts/r*/read",
+    "Microsoft.Automation/automationAccounts/r*/write",
     "Microsoft.Automation/automationAccounts/runbooks/read",
     "Microsoft.Automation/automationAccounts/runbooks/write",
     "Microsoft.Automation/automationAccounts/runbooks/content/read",
@@ -20,7 +20,9 @@
     "Microsoft.Automation/automationAccounts/runbooks/operationResults/read",
     "Microsoft.Automation/automationAccounts/runbooks/publish/action"
   ],
-  "NotActions": [],
+  "NotActions": [
+    "Microsoft.Automation/automationAccounts/runbooks/draft/testJob/*"
+  ],
   "DataActions": [],
   "NotDataActions": [],
   "AssignableScopes": []

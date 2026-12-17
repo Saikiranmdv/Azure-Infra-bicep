@@ -73,6 +73,13 @@ Assignments stay scoped to each writer's own resource group.
 No job execution, schedule management, resource deletion or target permissions are added.
 Review any inherited/legacy broader roles separately.
 
+Azure's custom-role operation catalog currently omits explicit runtime actions. Use the
+checked-in `automationAccounts/r*/read` and `/write` patterns, not literal
+`runtimeEnvironments/read` or `/write` entries, which Azure rejects. These patterns
+also cover runbooks and runtime packages; writer `NotActions` excludes draft test jobs.
+The bootstrap validates Automation permission strings against the live catalog before
+changing groups or roles. See the root README for the scope and wildcard tradeoffs.
+
 Execution permissions belong to the Automation Account/Hybrid Worker identity, independently
 of the publishing identity. Keep credentials in Key Vault or protected Automation assets,
 not source code, manifest entries, logs or workflow artifacts. Require review of code

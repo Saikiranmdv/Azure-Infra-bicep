@@ -62,6 +62,14 @@ PROD_PRINCIPAL="$(az ad sp show --id "$PRODUCTION_CLIENT_ID" --query id --output
   echo 'Use separate preview, development, and production identities.' >&2; exit 1;
 }
 
+# Read-only preflight before creating groups or changing role definitions. Runtime
+# actions requested by ARM validation may be absent from this provider catalog.
+# Reject unsupported literal actions; templates use registered wildcard patterns.
+az provider operation show --namespace Microsoft.Automation \
+  --query 'resourceTypes[].operations[].name' --output json > "$BOOTSTRAP_DIR/automation-operations.json"
+python3 "$ROOT_DIR/scripts/check-rbac-actions.py" "$BOOTSTRAP_DIR/automation-operations.json" \
+  "$ROOT_DIR/infra/rbac/preview-role.json" "$ROOT_DIR/infra/rbac/environment-deployer-role.json"
+
 # Read names/regions from the compiled source parameters, rather than duplicating them.
 # Existing groups are not retagged or moved. Precreation permits RG-scoped RBAC.
 for environment in dev prod; do

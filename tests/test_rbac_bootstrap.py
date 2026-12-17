@@ -25,7 +25,7 @@ def value(flag):
 def finish(output=None):
     save()
     if output is not None:
-        print(output)
+        print(json.dumps(output) if isinstance(output, (dict, list)) else output)
     sys.exit(0)
 if args[:2] == ['account', 'set']:
     finish()
@@ -33,6 +33,8 @@ if args[:2] == ['account', 'show']:
     finish(os.environ['TENANT_ID'])
 if args[:3] == ['ad', 'sp', 'show']:
     finish('principal-' + value('--id'))
+if args[:3] == ['provider', 'operation', 'show']:
+    finish(json.loads(Path(os.environ['AZ_BOOTSTRAP_OPERATIONS']).read_text()))
 if args[:2] == ['group', 'exists']:
     finish('true' if value('--name') in state['groups'] else 'false')
 if args[:2] == ['group', 'create']:
@@ -104,6 +106,7 @@ class RbacBootstrapTests(unittest.TestCase):
             **os.environ,
             'PATH': str(self.root / 'bin') + os.pathsep + os.environ['PATH'],
             'AZ_BOOTSTRAP_STATE': str(self.state_path),
+            'AZ_BOOTSTRAP_OPERATIONS': str(ROOT / 'tests/fixtures/automation-operations.json'),
             'SUBSCRIPTION_ID': 'test-subscription', 'TENANT_ID': 'test-tenant',
             'PREVIEW_CLIENT_ID': 'preview', 'DEVELOPMENT_CLIENT_ID': 'dev',
             'PRODUCTION_CLIENT_ID': 'prod'
@@ -182,7 +185,9 @@ class RbacBootstrapTests(unittest.TestCase):
                     self.assertFalse(allowed(principal, resource_type + '/' + operation,
                                              scope.replace(f'-{environment}-bicep', f'-{other}-bicep')), resource_type)
             self.assertTrue(allowed(principal, 'Microsoft.Automation/automationAccounts/runbooks/publish/action', scope))
-            for action in ('jobs/write', 'runbooks/delete', 'schedules/write', 'listKeys/action'):
+            for action in ('jobs/write', 'runbooks/delete', 'schedules/write', 'listKeys/action',
+                           'runbooks/draft/testJob/write', 'runbooks/draft/testJob/resume/action',
+                           'runtimeEnvironments/delete', 'runtimeEnvironments/packages/delete', 'credentials/write'):
                 self.assertFalse(allowed(principal, 'Microsoft.Automation/automationAccounts/' + action, scope), action)
 
     def test_rerun_updates_existing_roles_without_reassigning_identities(self):
@@ -193,7 +198,7 @@ class RbacBootstrapTests(unittest.TestCase):
             path = self.root / 'infra/rbac' / name
             originals[path] = path.read_text()
             role = json.loads(originals[path])
-            role['Actions'] = [action for action in role['Actions'] if '/runtimeEnvironments/' not in action]
+            role['Actions'] = [action for action in role['Actions'] if '/runtimeEnvironments/' not in action and '/r*/' not in action]
             path.write_text(json.dumps(role))
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -207,6 +212,19 @@ class RbacBootstrapTests(unittest.TestCase):
         scope = '/subscriptions/test-subscription/resourceGroups/rg-security-automation-dev-bicep'
         self.assertTrue(allowed('principal-preview', 'Microsoft.Automation/automationAccounts/runtimeEnvironments/read', scope))
         self.assertTrue(allowed('principal-dev', 'Microsoft.Automation/automationAccounts/runtimeEnvironments/write', scope))
+
+    def test_unregistered_runtime_literals_are_rejected_before_cloud_mutations(self):
+        role_path = self.root / 'infra/rbac/preview-role.json'
+        role = json.loads(role_path.read_text())
+        role['Actions'].append('Microsoft.Automation/automationAccounts/runtimeEnvironments/read')
+        role_path.write_text(json.dumps(role))
+        result = self.run_bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('unsupported Automation', result.stderr)
+        state = json.loads(self.state_path.read_text())
+        self.assertEqual(state['roles'], {})
+        self.assertEqual(state['assignments'], [])
+        self.assertFalse(any(call[:2] == ['group', 'create'] for call in state['calls']))
 
 
 if __name__ == '__main__':

@@ -145,10 +145,25 @@ Group Deployer role after verifying the replacement roles. It otherwise continue
 subscription-wide group metadata writes. No account deletion, runtime data access, role
 assignment or job execution permissions are added to the new writer roles. Runbook
 publication permissions include metadata read/write, draft upload, publish and status reads.
-Runtime environments require their own `runtimeEnvironments/read` permission for previews
-and `runtimeEnvironments/read`/`write` for deployment; account permissions do not cover
-these child resources. Rerun the bootstrap when the role templates change, then allow
-time for Azure RBAC propagation before rerunning failed GitHub jobs.
+Runtime resources require child-resource authorization, but Azure currently omits the
+literal `runtimeEnvironments/read` and `/write` operations from its custom-role catalog.
+Adding those literals fails with `InvalidActionOrNotAction`, even though deployment
+validation requests them. The templates therefore use
+`Microsoft.Automation/automationAccounts/r*/read` for preview and writers, plus
+`Microsoft.Automation/automationAccounts/r*/write` for writers. These patterns match
+registered runbook operations and also cover runtime operations, including runtime
+package configuration. Writers exclude `runbooks/draft/testJob/*` in `NotActions` so
+the write pattern does not authorize test-job execution. These exclusions apply only
+to this role; other assignments can still grant access.
+
+The wildcard read pattern also permits reading runbook content/status; preview remains
+read-only. Writer assignments remain on their own environment groups. No Automation
+job, schedule, key-listing or deletion permissions are added. Review any future new
+resource types beginning with `r`, since wildcard permissions can include future actions.
+The bootstrap checks the live Automation operation catalog before making changes;
+CI checks a recorded catalog snapshot in `tests/fixtures/automation-operations.json`.
+Rerun the bootstrap when role templates change, then allow time for Azure RBAC
+propagation before rerunning failed GitHub jobs.
 
 ### 4. Protect branches and roll out the pipeline
 
