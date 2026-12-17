@@ -55,6 +55,10 @@ jobs:
         run: |
           bash scripts/setup-bicep.sh
           bash scripts/validate.sh lint
+          python3 scripts/runbooks.py validate
+      - name: Recheck PowerShell syntax and the harmless local example
+        shell: pwsh
+        run: ./scripts/test-runbooks.ps1
       - name: Enforce the branch, environment and compiled parameter mapping
         run: bash scripts/check-deployment-target.sh "$DEPLOYMENT_ENVIRONMENT" "$PARAMETER_FILE" "$GITHUB_REF"
       - name: Authenticate using this environment's deployment identity
@@ -66,6 +70,17 @@ jobs:
           audience: api://AzureADTokenExchange
       - name: Revalidate permissions, refresh what-if and deploy synchronously
         run: bash scripts/deploy.sh
+      # This step runs inside the same environment-approved job as infrastructure.
+      # It never starts an Azure job, creates schedules or uses public source URLs.
+      - name: Upload, publish and verify runbook sources in this environment
+        run: python3 scripts/runbooks.py publish
+      - name: Publish runbook source and publication summaries
+        if: always() && hashFiles('.build/reports/runbooks-source.md') != ''
+        run: |
+          cat .build/reports/runbooks-source.md >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f .build/reports/runbooks-publish.md ]]; then
+            cat .build/reports/runbooks-publish.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Publish the final environment what-if summary
         if: always() && hashFiles('.build/reports/what-if.md') != ''
         run: cat .build/reports/what-if.md >> "$GITHUB_STEP_SUMMARY"

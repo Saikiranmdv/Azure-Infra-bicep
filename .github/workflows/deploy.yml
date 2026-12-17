@@ -71,7 +71,8 @@ jobs:
               .addHeading('Manual production approval required')
               .addRaw(`Bicep checks and what-if passed for commit ${context.sha}.\n\n`)
               .addRaw(`Review artifact preview-${context.runId}-${process.env.GITHUB_RUN_ATTEMPT} ` +
-                'and the what-if job summary in this workflow run.\n\n')
+                'and the what-if and runbook source summaries in this workflow run. ' +
+                'Review runbook code changes in the promotion PR; what-if does not show script behavior.\n\n')
               .addRaw('Select Review deployments > production > Approve and deploy to proceed, ' +
                 'or Reject to stop the deployment.\n')
               .write();

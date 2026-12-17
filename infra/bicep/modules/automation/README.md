@@ -6,5 +6,7 @@ It exposes name, resource ID and identity principal ID. Runtime permissions are 
 granted automatically. Dev and production use the same module with different names,
 groups and tags.
 
-Hybrid Worker groups, private endpoints, DNS and runbooks remain future modules. Add
-private connectivity before using the account's worker/webhook endpoints.
+Runtime infrastructure lives in `../runbookAssets/`; versioned source publishing is
+handled by `scripts/runbooks.py` after infrastructure deployment. Hybrid Worker groups,
+private endpoints and DNS remain future modules. Add private connectivity before using
+the account's worker/webhook endpoints.
