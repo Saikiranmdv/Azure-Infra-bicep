@@ -1,10 +1,11 @@
 {
   "Name": "Security Automation Foundation Preview",
   "IsCustom": true,
-  "Description": "Resource group and Automation Account preflight with ProviderNoRbac. No resource or deployment writes.",
+  "Description": "Resource group, Automation Account and runtime preflight with ProviderNoRbac. No resource or deployment writes.",
   "Actions": [
     "Microsoft.Resources/*/read",
     "Microsoft.Automation/automationAccounts/read",
+    "Microsoft.Automation/automationAccounts/runtimeEnvironments/read",
     "Microsoft.Resources/deployments/validate/action",
     "Microsoft.Resources/deployments/whatIf/action"
   ],

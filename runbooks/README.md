@@ -66,8 +66,10 @@ extensions are required. This publisher targets Azure public cloud.
 
 Before merging this change, rerun `scripts/bootstrap-environment-rbac.sh` yourself as an
 administrator, following the root README's existing setup command block. It updates the
-environment deployment role with runbook read/write, draft upload, publish and operation
-status read permissions. Assignments stay scoped to each writer's own resource group.
+preview role with runtime read access and the environment deployment role with runtime
+read/write, runbook read/write, draft upload, publish and operation status read permissions.
+Account read/write permissions alone do not authorize child runtime resources.
+Assignments stay scoped to each writer's own resource group.
 No job execution, schedule management, resource deletion or target permissions are added.
 Review any inherited/legacy broader roles separately.
 

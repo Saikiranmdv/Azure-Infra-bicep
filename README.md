@@ -133,7 +133,7 @@ These administrative permissions are not granted to CI.
 
 | Identity | Assignment scope | Allowed operations |
 | --- | --- | --- |
-| Preview | Subscription | RG/deployment metadata reads, Automation Account read, validate and what-if; no resource writes |
+| Preview | Subscription | RG/deployment metadata reads, account/runtime reads, validate and what-if; no resource writes |
 | Development writer | Subscription | Deployment operations and metadata reads |
 | Development writer | Dev group only | Group update, nested deployments, account management and runbook publication |
 | Production writer | Subscription | Deployment operations and metadata reads |
@@ -145,6 +145,10 @@ Group Deployer role after verifying the replacement roles. It otherwise continue
 subscription-wide group metadata writes. No account deletion, runtime data access, role
 assignment or job execution permissions are added to the new writer roles. Runbook
 publication permissions include metadata read/write, draft upload, publish and status reads.
+Runtime environments require their own `runtimeEnvironments/read` permission for previews
+and `runtimeEnvironments/read`/`write` for deployment; account permissions do not cover
+these child resources. Rerun the bootstrap when the role templates change, then allow
+time for Azure RBAC propagation before rerunning failed GitHub jobs.
 
 ### 4. Protect branches and roll out the pipeline
 
