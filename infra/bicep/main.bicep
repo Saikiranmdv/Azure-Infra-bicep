@@ -31,6 +31,10 @@ var governanceTags = {
   Purpose: 'SecurityAutomation'
 }
 
+// One manifest controls runtime infrastructure and the code publisher. Source files
+// are uploaded through authenticated ARM calls; Azure never fetches a GitHub URL.
+var runbookManifest = loadJsonContent('../../runbooks/manifest.json')
+
 module groups './modules/resourceGroup.bicep' = [for (group, index) in resourceGroups: {
   name: '${deployment().name}-rg-${index}'
   params: {
@@ -53,6 +57,18 @@ module automationAccount './modules/automation/automationAccount.bicep' = {
   dependsOn: [groups[0]]
 }
 
+module runbookRuntimes './modules/runbookAssets/runtimeEnvironments.bicep' = {
+  name: '${deployment().name}-runtimes'
+  scope: resourceGroup(resourceGroups[0].name)
+  params: {
+    automationAccountName: automationAccountName
+    location: resourceGroups[0].location
+    tags: union(tags, resourceGroups[0].?tags ?? {}, governanceTags)
+    definitions: runbookManifest.runtimeEnvironments
+  }
+  dependsOn: [automationAccount]
+}
+
 @description('Stable contracts for resource-group-scoped Phase 2 orchestrators.')
 output resourceGroupDetails array = [for (group, index) in resourceGroups: {
   name: groups[index].outputs.name
@@ -67,4 +83,6 @@ output resourceGroupId string = groups[0].outputs.id
 output location string = groups[0].outputs.location
 
 output automationAccountId string = automationAccount.outputs.id
+output automationAccountName string = automationAccount.outputs.name
 output automationAccountPrincipalId string = automationAccount.outputs.principalId
+output runbookRuntimeNames array = runbookRuntimes.outputs.names

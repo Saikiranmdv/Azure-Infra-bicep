@@ -37,10 +37,26 @@ jobs:
         run: bash scripts/setup-bicep.sh
       - name: Lint all templates and compile templates and parameters without Azure access
         run: bash scripts/validate.sh lint
+      - name: Validate runbook manifest, source registration and Python syntax
+        run: python3 scripts/runbooks.py validate
+      - name: Check custom-role actions against the recorded Automation operation catalog
+        run: >-
+          python3 scripts/check-rbac-actions.py tests/fixtures/automation-operations.json
+          infra/rbac/preview-role.json infra/rbac/environment-deployer-role.json
+      - name: Parse PowerShell runbooks and test the harmless example locally
+        shell: pwsh
+        run: ./scripts/test-runbooks.ps1
       - name: Check helper syntax and exercise preview and deployment failure handling
         run: |
           for script in scripts/*.sh; do bash -n "$script"; done
           python3 -m unittest discover -s tests -v
+      - name: Retain runbook source hashes for code review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: runbooks-source-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .build/reports/runbooks-source.*
+          retention-days: 14
+          if-no-files-found: error
 
   preview:
     name: Azure validation and what-if
@@ -80,6 +96,9 @@ jobs:
         run: |
           bash scripts/setup-bicep.sh
           bash scripts/validate.sh lint
+          python3 scripts/runbooks.py validate
+      - name: Publish the runbook inventory for review alongside infrastructure what-if
+        run: cat .build/reports/runbooks-source.md >> "$GITHUB_STEP_SUMMARY"
       - name: Authenticate to Azure with the preview OIDC identity
         uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0 (azure/login@v2)
         with:

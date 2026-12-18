@@ -1,8 +1,10 @@
 """Exercise the complete RBAC helper with a strict, stateful fake Azure CLI."""
 import json
+from fnmatch import fnmatchcase
 import os
 from pathlib import Path
 import shutil
+import re
 import subprocess
 import tempfile
 import unittest
@@ -23,7 +25,7 @@ def value(flag):
 def finish(output=None):
     save()
     if output is not None:
-        print(output)
+        print(json.dumps(output) if isinstance(output, (dict, list)) else output)
     sys.exit(0)
 if args[:2] == ['account', 'set']:
     finish()
@@ -31,6 +33,8 @@ if args[:2] == ['account', 'show']:
     finish(os.environ['TENANT_ID'])
 if args[:3] == ['ad', 'sp', 'show']:
     finish('principal-' + value('--id'))
+if args[:3] == ['provider', 'operation', 'show']:
+    finish(json.loads(Path(os.environ['AZ_BOOTSTRAP_OPERATIONS']).read_text()))
 if args[:2] == ['group', 'exists']:
     finish('true' if value('--name') in state['groups'] else 'false')
 if args[:2] == ['group', 'create']:
@@ -42,6 +46,7 @@ if args[:3] in (['role', 'definition', 'create'], ['role', 'definition', 'update
     role = json.loads(Path(value('--role-definition').removeprefix('@')).read_text())
     name = role.get('RoleName', role['Name'])
     role_id = state['roles'].setdefault(name, str(uuid.uuid5(uuid.NAMESPACE_OID, name)))
+    state.setdefault('definitions', {})[role_id] = role
     finish(role_id)
 if args[:3] == ['role', 'assignment', 'list']:
     if '--scope' in args and '--all' in args:
@@ -101,6 +106,7 @@ class RbacBootstrapTests(unittest.TestCase):
             **os.environ,
             'PATH': str(self.root / 'bin') + os.pathsep + os.environ['PATH'],
             'AZ_BOOTSTRAP_STATE': str(self.state_path),
+            'AZ_BOOTSTRAP_OPERATIONS': str(ROOT / 'tests/fixtures/automation-operations.json'),
             'SUBSCRIPTION_ID': 'test-subscription', 'TENANT_ID': 'test-tenant',
             'PREVIEW_CLIENT_ID': 'preview', 'DEVELOPMENT_CLIENT_ID': 'dev',
             'PRODUCTION_CLIENT_ID': 'prod'
@@ -131,6 +137,94 @@ class RbacBootstrapTests(unittest.TestCase):
         state = json.loads(self.state_path.read_text())
         self.assertEqual(state['assignments'], [])
         self.assertFalse(any(call[:3] == ['role', 'assignment', 'create'] for call in state['calls']))
+
+    def permissions(self):
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        state = json.loads(self.state_path.read_text())
+
+        def allowed(principal, action, scope):
+            for assignment in state['assignments']:
+                parent = assignment['scope'].lower()
+                if assignment['principal'] != principal or not (scope.lower() == parent or scope.lower().startswith(parent + '/')):
+                    continue
+                role = state['definitions'][assignment['role']]
+                matches = lambda pattern: fnmatchcase(action.lower(), pattern.lower())
+                if any(map(matches, role['Actions'])) and not any(map(matches, role['NotActions'])):
+                    return True
+            return False
+
+        return allowed
+
+    def managed_automation_types(self):
+        # Derive types from the actual modules so adding a child resource cannot
+        # silently leave the preview/writer roles behind again.
+        resource_types = set()
+        for module in (ROOT / 'infra/bicep/modules').rglob('*.bicep'):
+            resource_types.update(re.findall(r"resource\s+\w+\s+'(Microsoft\.Automation/[^'@]+)@", module.read_text()))
+        self.assertTrue(resource_types)
+        return resource_types
+
+    def test_preview_can_read_managed_automation_types_but_cannot_write_or_run_jobs(self):
+        allowed = self.permissions()
+        scope = '/subscriptions/test-subscription/resourceGroups/rg-security-automation-dev-bicep/providers/Microsoft.Automation/automationAccounts/account/runtimeEnvironments/runtime'
+        for resource_type in self.managed_automation_types():
+            self.assertTrue(allowed('principal-preview', resource_type + '/read', scope), resource_type)
+            self.assertFalse(allowed('principal-preview', resource_type + '/write', scope), resource_type)
+        self.assertFalse(allowed('principal-preview', 'Microsoft.Automation/automationAccounts/jobs/write', scope))
+        self.assertFalse(allowed('principal-preview', 'Microsoft.Automation/automationAccounts/listKeys/action', scope))
+
+    def test_writers_can_manage_types_and_publish_only_in_their_own_group(self):
+        allowed = self.permissions()
+        for environment, other in [('dev', 'prod'), ('prod', 'dev')]:
+            principal = 'principal-' + environment
+            scope = f'/subscriptions/test-subscription/resourceGroups/rg-security-automation-{environment}-bicep/providers/Microsoft.Automation/automationAccounts/account/runtimeEnvironments/runtime'
+            for resource_type in self.managed_automation_types():
+                for operation in ('read', 'write'):
+                    self.assertTrue(allowed(principal, resource_type + '/' + operation, scope), resource_type)
+                    self.assertFalse(allowed(principal, resource_type + '/' + operation,
+                                             scope.replace(f'-{environment}-bicep', f'-{other}-bicep')), resource_type)
+            self.assertTrue(allowed(principal, 'Microsoft.Automation/automationAccounts/runbooks/publish/action', scope))
+            for action in ('jobs/write', 'runbooks/delete', 'schedules/write', 'listKeys/action',
+                           'runbooks/draft/testJob/write', 'runbooks/draft/testJob/resume/action',
+                           'runtimeEnvironments/delete', 'runtimeEnvironments/packages/delete', 'credentials/write'):
+                self.assertFalse(allowed(principal, 'Microsoft.Automation/automationAccounts/' + action, scope), action)
+
+    def test_rerun_updates_existing_roles_without_reassigning_identities(self):
+        # Model an existing deployment that predates runtime support, then rerun
+        # with current role templates. The role IDs and assignments must survive.
+        originals = {}
+        for name in ('preview-role.json', 'environment-deployer-role.json'):
+            path = self.root / 'infra/rbac' / name
+            originals[path] = path.read_text()
+            role = json.loads(originals[path])
+            role['Actions'] = [action for action in role['Actions'] if '/runtimeEnvironments/' not in action and '/r*/' not in action]
+            path.write_text(json.dumps(role))
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        before = json.loads(self.state_path.read_text())
+        for path, content in originals.items():
+            path.write_text(content)
+        allowed = self.permissions()
+        after = json.loads(self.state_path.read_text())
+        self.assertEqual(before['roles'], after['roles'])
+        self.assertEqual(before['assignments'], after['assignments'])
+        scope = '/subscriptions/test-subscription/resourceGroups/rg-security-automation-dev-bicep'
+        self.assertTrue(allowed('principal-preview', 'Microsoft.Automation/automationAccounts/runtimeEnvironments/read', scope))
+        self.assertTrue(allowed('principal-dev', 'Microsoft.Automation/automationAccounts/runtimeEnvironments/write', scope))
+
+    def test_unregistered_runtime_literals_are_rejected_before_cloud_mutations(self):
+        role_path = self.root / 'infra/rbac/preview-role.json'
+        role = json.loads(role_path.read_text())
+        role['Actions'].append('Microsoft.Automation/automationAccounts/runtimeEnvironments/read')
+        role_path.write_text(json.dumps(role))
+        result = self.run_bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('unsupported Automation', result.stderr)
+        state = json.loads(self.state_path.read_text())
+        self.assertEqual(state['roles'], {})
+        self.assertEqual(state['assignments'], [])
+        self.assertFalse(any(call[:2] == ['group', 'create'] for call in state['calls']))
 
 
 if __name__ == '__main__':

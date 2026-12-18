@@ -1,15 +1,28 @@
 {
   "Name": "Security Automation Environment Deployer",
   "IsCustom": true,
-  "Description": "Manage the existing environment resource group and its Automation Accounts. Assign only on that resource group.",
+  "Description": "Manage environment Automation Accounts, runtimes and runbook publication. No jobs or schedules. Assign only on the environment resource group.",
   "Actions": [
     "Microsoft.Resources/subscriptions/resourceGroups/read",
     "Microsoft.Resources/subscriptions/resourceGroups/write",
     "Microsoft.Resources/deployments/*",
     "Microsoft.Automation/automationAccounts/read",
-    "Microsoft.Automation/automationAccounts/write"
+    "Microsoft.Automation/automationAccounts/write",
+    "Microsoft.Automation/automationAccounts/r*/read",
+    "Microsoft.Automation/automationAccounts/r*/write",
+    "Microsoft.Automation/automationAccounts/runbooks/read",
+    "Microsoft.Automation/automationAccounts/runbooks/write",
+    "Microsoft.Automation/automationAccounts/runbooks/content/read",
+    "Microsoft.Automation/automationAccounts/runbooks/draft/read",
+    "Microsoft.Automation/automationAccounts/runbooks/draft/write",
+    "Microsoft.Automation/automationAccounts/runbooks/draft/content/write",
+    "Microsoft.Automation/automationAccounts/runbooks/draft/operationResults/read",
+    "Microsoft.Automation/automationAccounts/runbooks/operationResults/read",
+    "Microsoft.Automation/automationAccounts/runbooks/publish/action"
   ],
-  "NotActions": [],
+  "NotActions": [
+    "Microsoft.Automation/automationAccounts/runbooks/draft/testJob/*"
+  ],
   "DataActions": [],
   "NotDataActions": [],
   "AssignableScopes": []
