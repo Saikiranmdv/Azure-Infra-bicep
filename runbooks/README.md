@@ -1,7 +1,7 @@
 # Versioned runbook sources
 
 `manifest.json` is the allowlist of runbooks to publish and their runtime definitions.
-The same sources are promoted through feature → dev → main; account and resource-group
+The same sources are promoted through feature → dev → test → main; account and resource-group
 names come from the selected infrastructure parameters and successful deployment outputs.
 Keep environment-specific resource names out of scripts; pass them as runbook parameters.
 
@@ -32,7 +32,7 @@ tests/test_runbooks.py         # Publisher, target isolation and failure tests
    and SHA-256 fingerprint, not a comparison against Azure's currently published code.
 5. Merge into `dev`. After infrastructure succeeds, the same environment job uploads
    each registered source as a draft, publishes it, then verifies its runtime, published
-   state and content hash. Inspect the dev account before promoting dev → main.
+   state and content hash. Inspect the dev account before promoting dev → test. Validate the test account before test → main.
 6. Production uses the same publisher inside the existing `production` approval gate.
    Review both the promotion PR code and the workflow evidence before approving.
 
@@ -44,7 +44,7 @@ python3 -m unittest discover -s tests -v
 
 The initial `Get-AutomationDeploymentInfo` example returns runtime information only and
 requires no Azure or network access. To test it in Azure after publication, start it
-manually with `Environment=dev` or `Environment=prod` in the appropriate account.
+manually with `Environment=dev`, `Environment=test` or `Environment=prod` in the appropriate account.
 Deployment never starts a runbook, creates a schedule or grants runtime access to targets.
 
 ## Runtimes, authentication and permissions
@@ -65,20 +65,19 @@ secrets, public source URLs, storage SAS tokens, PATs, Python packages or Azure 
 extensions are required. This publisher targets Azure public cloud.
 
 Before merging this change, rerun `scripts/bootstrap-environment-rbac.sh` yourself as an
-administrator, following the root README's existing setup command block. It updates the
+administrator, following the SETUP_TEST.md administrator command block. It updates the
 preview role with runtime read access and the environment deployment role with runtime
 read/write, runbook read/write, draft upload, publish and operation status read permissions.
 Account read/write permissions alone do not authorize child runtime resources.
-Assignments stay scoped to each writer's own resource group.
+Assignments stay scoped to each of the three writers' own resource groups.
 No job execution, schedule management, resource deletion or target permissions are added.
 Review any inherited/legacy broader roles separately.
 
-Azure's custom-role operation catalog currently omits explicit runtime actions. Use the
-checked-in `automationAccounts/r*/read` and `/write` patterns, not literal
-`runtimeEnvironments/read` or `/write` entries, which Azure rejects. These patterns
-also cover runbooks and runtime packages; writer `NotActions` excludes draft test jobs.
-The bootstrap validates Automation permission strings against the live catalog before
-changing groups or roles. See the root README for the scope and wildcard tradeoffs.
+Azure's custom-role operation catalog currently omits explicit runtime actions. Use
+whole-segment `automationAccounts/*/read` and `/write` patterns. Literal runtime actions
+and partial wildcards such as `r*` are rejected by Azure. Both roles exclude unrelated
+categories and draft test jobs. Bootstrap checks syntax, registered actions and effective
+permissions before changing resources or roles. See the root README for scope/tradeoffs.
 
 Execution permissions belong to the Automation Account/Hybrid Worker identity, independently
 of the publishing identity. Keep credentials in Key Vault or protected Automation assets,

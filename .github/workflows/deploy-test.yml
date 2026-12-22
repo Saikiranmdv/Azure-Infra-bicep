@@ -1,0 +1,49 @@
+name: Deploy test infrastructure
+
+on:
+  # A dev → test PR promotes configuration into the separate test resource group.
+  push:
+    branches: [test]
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: bicep-test
+  cancel-in-progress: false
+
+jobs:
+  promotion:
+    name: Require successful development deployment
+    if: github.ref == 'refs/heads/test'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/_verify-promotion.yml
+
+  plan:
+    name: Test lint, validation and what-if
+    needs: promotion
+    if: github.ref == 'refs/heads/test'
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_validate-bicep.yml
+    with:
+      run-azure-checks: true
+      parameter-file: infra/bicep/parameters/main.test.bicepparam
+      deployment-location: ${{ vars.AZURE_DEPLOYMENT_LOCATION || 'eastus' }}
+
+  deploy:
+    name: Deploy test after successful development and preflight
+    needs: plan
+    if: github.ref == 'refs/heads/test'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_deploy-bicep.yml
+    with:
+      environment: test
+      parameter-file: infra/bicep/parameters/main.test.bicepparam
+      deployment-location: ${{ vars.AZURE_DEPLOYMENT_LOCATION || 'eastus' }}

@@ -120,8 +120,8 @@ def write_source_report(root, records, sha):
 
 
 def deployment_target(root, environment, subscription, deployment_name):
-    require(environment in ('development', 'production'), 'Select development or production.')
-    label = {'development': 'dev', 'production': 'prod'}[environment]
+    require(environment in ('development', 'test', 'production'), 'Select development, test or production.')
+    label = {'development': 'dev', 'test': 'test', 'production': 'prod'}[environment]
     parameter_file = f'infra/bicep/parameters/main.{label}.bicepparam'
     require(os.environ.get('PARAMETER_FILE') == parameter_file, 'Wrong parameter file for runbook publishing.')
     # Reuse the same branch/parameter guard as infrastructure deployments.

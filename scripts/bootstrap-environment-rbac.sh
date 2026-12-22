@@ -8,6 +8,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${TENANT_ID:?Set the Microsoft Entra tenant ID.}"
 : "${PREVIEW_CLIENT_ID:?Set the existing preview application client ID.}"
 : "${DEVELOPMENT_CLIENT_ID:?Set the manually created development application client ID.}"
+: "${TEST_CLIENT_ID:?Set the manually created test application client ID.}"
 : "${PRODUCTION_CLIENT_ID:?Set the existing production application client ID.}"
 command -v az >/dev/null
 command -v jq >/dev/null
@@ -57,10 +58,16 @@ ensure_assignment() {
 # Resolve all manually registered identities before changing infrastructure or roles.
 PREVIEW_PRINCIPAL="$(az ad sp show --id "$PREVIEW_CLIENT_ID" --query id --output tsv)"
 DEV_PRINCIPAL="$(az ad sp show --id "$DEVELOPMENT_CLIENT_ID" --query id --output tsv)"
+TEST_PRINCIPAL="$(az ad sp show --id "$TEST_CLIENT_ID" --query id --output tsv)"
 PROD_PRINCIPAL="$(az ad sp show --id "$PRODUCTION_CLIENT_ID" --query id --output tsv)"
-[[ "$PREVIEW_PRINCIPAL" != "$DEV_PRINCIPAL" && "$PREVIEW_PRINCIPAL" != "$PROD_PRINCIPAL" && "$DEV_PRINCIPAL" != "$PROD_PRINCIPAL" ]] || {
-  echo 'Use separate preview, development, and production identities.' >&2; exit 1;
-}
+principals=("$PREVIEW_PRINCIPAL" "$DEV_PRINCIPAL" "$TEST_PRINCIPAL" "$PROD_PRINCIPAL")
+for ((left=0; left<${#principals[@]}; left++)); do
+  for ((right=left+1; right<${#principals[@]}; right++)); do
+    [[ "${principals[left]}" != "${principals[right]}" ]] || {
+      echo 'Use separate preview, development, test and production identities.' >&2; exit 1;
+    }
+  done
+done
 
 # Read-only preflight before creating groups or changing role definitions. Runtime
 # actions requested by ARM validation may be absent from this provider catalog.
@@ -70,21 +77,35 @@ az provider operation show --namespace Microsoft.Automation \
 python3 "$ROOT_DIR/scripts/check-rbac-actions.py" "$BOOTSTRAP_DIR/automation-operations.json" \
   "$ROOT_DIR/infra/rbac/preview-role.json" "$ROOT_DIR/infra/rbac/environment-deployer-role.json"
 
-# Read names/regions from the compiled source parameters, rather than duplicating them.
-# Existing groups are not retagged or moved. Precreation permits RG-scoped RBAC.
-for environment in dev prod; do
+# Validate all targets before any mutation. Groups must remain separate so an
+# accidental parameter edit cannot grant two writers access to the same scope.
+group_names=()
+group_locations=()
+for environment in dev test prod; do
   compiled_parameters="$ROOT_DIR/.build/bicep/parameters/main.$environment.json"
   [[ -f "$compiled_parameters" ]] || { echo 'Run scripts/validate.sh lint before bootstrap.' >&2; exit 1; }
-  group_name="$(jq -er '.parameters.resourceGroups.value[0].name' "$compiled_parameters")"
+  group_name="$(jq -er --arg expected "$environment" \
+    '.parameters | select(.environment.value == $expected) | .resourceGroups.value[0].name' "$compiled_parameters")"
   group_location="$(jq -er '.parameters.resourceGroups.value[0].location' "$compiled_parameters")"
-  if [[ "$environment" == dev ]]; then
-    DEV_GROUP="$group_name"
-  else
-    PROD_GROUP="$group_name"
-  fi
-  if [[ "$(az group exists --subscription "$SUBSCRIPTION_ID" --name "$group_name")" == false ]]; then
-    az group create --subscription "$SUBSCRIPTION_ID" --name "$group_name" --location "$group_location" \
-      --tags "Environment=$environment" ManagedBy=bicep Purpose=SecurityAutomation --output none
+  for ((previous=0; previous<${#group_names[@]}; previous++)); do
+    existing_group="${group_names[previous]}"
+    [[ "$(printf '%s' "$existing_group" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$group_name" | tr '[:upper:]' '[:lower:]')" ]] || {
+      echo 'Each environment must use a different resource group.' >&2; exit 1;
+    }
+  done
+  group_names+=("$group_name")
+  group_locations+=("$group_location")
+done
+DEV_GROUP="${group_names[0]}"
+TEST_GROUP="${group_names[1]}"
+PROD_GROUP="${group_names[2]}"
+
+# Existing groups are not retagged or moved. Precreation permits RG-scoped RBAC.
+labels=(dev test prod)
+for ((index=0; index<${#labels[@]}; index++)); do
+  if [[ "$(az group exists --subscription "$SUBSCRIPTION_ID" --name "${group_names[index]}")" == false ]]; then
+    az group create --subscription "$SUBSCRIPTION_ID" --name "${group_names[index]}" --location "${group_locations[index]}" \
+      --tags "Environment=${labels[index]}" ManagedBy=bicep Purpose=SecurityAutomation --output none
   fi
 done
 
@@ -93,7 +114,9 @@ ROOT_ROLE="$(ensure_role "$ROOT_DIR/infra/rbac/subscription-deployment-role.json
 ENV_ROLE="$(ensure_role "$ROOT_DIR/infra/rbac/environment-deployer-role.json")"
 ensure_assignment "$PREVIEW_PRINCIPAL" "$PREVIEW_ROLE" "$SCOPE"
 ensure_assignment "$DEV_PRINCIPAL" "$ROOT_ROLE" "$SCOPE"
+ensure_assignment "$TEST_PRINCIPAL" "$ROOT_ROLE" "$SCOPE"
 ensure_assignment "$PROD_PRINCIPAL" "$ROOT_ROLE" "$SCOPE"
 ensure_assignment "$DEV_PRINCIPAL" "$ENV_ROLE" "$SCOPE/resourceGroups/$DEV_GROUP"
+ensure_assignment "$TEST_PRINCIPAL" "$ENV_ROLE" "$SCOPE/resourceGroups/$TEST_GROUP"
 ensure_assignment "$PROD_PRINCIPAL" "$ENV_ROLE" "$SCOPE/resourceGroups/$PROD_GROUP"
 printf 'Environment RGs and RBAC are ready. Existing broader assignments were not revoked.\n'

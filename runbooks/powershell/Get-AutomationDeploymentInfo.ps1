@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param (
     [Parameter()]
-    [ValidateSet('dev', 'prod')]
+    [ValidateSet('dev', 'test', 'prod')]
     [string] $Environment = 'dev'
 )
 

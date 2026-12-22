@@ -11,6 +11,11 @@ case "$DEPLOYMENT_ENVIRONMENT" in
     EXPECTED_PARAMETERS='infra/bicep/parameters/main.dev.bicepparam'
     EXPECTED_ENVIRONMENT='dev'
     ;;
+  test)
+    EXPECTED_REF='refs/heads/test'
+    EXPECTED_PARAMETERS='infra/bicep/parameters/main.test.bicepparam'
+    EXPECTED_ENVIRONMENT='test'
+    ;;
   production)
     EXPECTED_REF='refs/heads/main'
     EXPECTED_PARAMETERS='infra/bicep/parameters/main.prod.bicepparam'
