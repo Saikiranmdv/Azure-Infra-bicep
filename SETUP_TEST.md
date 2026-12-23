@@ -1,4 +1,4 @@
-# Set up dev → test → production
+# Set up independent test features and production promotion
 
 New target: resource group `rg-security-automation-test-bicep`, Automation Account
 `aa-security-automation-test`, region `eastus`, governance tag `Environment=test`.
@@ -54,15 +54,19 @@ and needs this branch trust. PR previews use the existing pull_request subject.
 
 Repository Settings → Environments → New environment → **test**:
 
-1. Allow only branch `test` under Selected branches and tags.
+1. Under Selected branches and tags, allow branches `test` and `feature/test/*`.
+   The wildcard matches one name segment: use `feature/test/add-resource`, not deeper paths.
 2. Add environment variable `AZURE_CLIENT_ID` containing the test application's client ID.
-3. Test deploys automatically after upstream evidence/preflight. Optional test reviewers
+3. Test and test-feature pushes deploy after their checks. Optional test reviewers
    can be added; production must retain its required reviewers and main-only restriction.
 
 Keep repository variables `AZURE_PREVIEW_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
 and optional `AZURE_DEPLOYMENT_LOCATION`. No new secret is required. The supplied setup
 uses one subscription; a subscription split needs additional preview/RBAC configuration.
-Promotion verification uses the declared `contents: read` and `actions: read` permissions.
+Production verification uses the declared `contents: read` and `actions: read` permissions.
+Feature pushes authenticate through environment `test` using the existing test writer FIC.
+They need no separate preview branch credential: local checks run first, then the writer
+job performs full Azure validation and what-if before infrastructure deployment.
 
 ## 5. Run administrator bootstrap
 
@@ -101,10 +105,10 @@ Keep fork write tokens disabled and production environment approvals configured.
 
 1. Merge feature/add-test-stage → dev after checks pass. Wait for successful dev deployment
    and runbook publication.
-2. Open dev → test. Its gate checks the exact dev commit's successful deployment, then
-   previews test parameters.
-3. Merge into test. Its pipeline verifies the deployed repository tree matches development,
-   runs preflight and deploys test infrastructure, then publishes/verifies the runbooks.
+2. For this initial rollout, open dev → test to synchronize the shared pipeline/configuration.
+   This explicit configuration sync is allowed; test is no longer forced to match all dev changes.
+3. Merge into test. Its pipeline runs preflight and deploys test infrastructure, then
+   publishes/verifies the runbooks.
 4. Validate your actual automation behavior in test. No security runbook is automatically
    executed by this pipeline. For the harmless manual sample, pass `Environment=test`.
 5. Open test → main only after test succeeds. The PR gate requires successful deployment
@@ -112,14 +116,46 @@ Keep fork write tokens disabled and production environment approvals configured.
 6. After merging, the production run checks test evidence again, performs preflight and
    waits for Review deployments → production → Approve and deploy (or Reject).
 
-For later features, start from updated dev and repeat feature → dev → test → main. If a
-previous-stage run is queued, failed or cancelled, fix/finish it first and rerun failed PR
-checks after it succeeds. Passing PR lint alone is not deployment evidence.
+## 7. Work on later features
 
-Merge resolutions/destination-only file changes must pass upstream before promotion.
-Deployment gates compare full repository trees (including workflows/configuration/docs),
-so differing merge SHAs with identical files pass, but untested content does not. They
-search the latest 100 runs; redeploy older content upstream if necessary.
+Develop from dev and validate it there first:
+
+```bash
+git fetch origin
+git switch --no-track -c feature/dev/add-resource origin/dev
+# Implement and commit the feature.
+git push --set-upstream origin feature/dev/add-resource
+# Open a PR into dev; merge and validate the development deployment.
+```
+
+When that feature works, start a separate branch from test:
+
+```bash
+git fetch origin
+git switch --no-track -c feature/test/add-resource origin/test
+# Apply the same selected feature; prefer cherry-picking the tested implementation commit.
+# Example: git cherry-pick <tested-feature-commit>
+# Review/adapt test parameters; do not copy dev resource names into them.
+git push --set-upstream origin feature/test/add-resource
+```
+
+Each push to `feature/test/add-resource` runs local checks and full Azure preflight,
+then deploys/publishes into the shared test group. Further commits/pushes repeat it.
+Dev sign-off and selecting the correct implementation are manual review decisions;
+there is no automatic dev deployment-history requirement for this branch.
+
+When it works in test, open **feature/test/add-resource → test** and merge. Wait for
+the final test branch deployment to succeed, then open **test → main**. A feature-branch
+deployment alone does not approve production. The production approval gate remains required.
+
+All test features share one group and concurrency lock. Another feature can update shared
+resources; this is not per-feature isolation. If the final test run is queued, failed or
+cancelled, fix/finish it first and rerun failed production PR checks after it succeeds.
+
+Production merge resolutions/destination-only changes must be tested before promotion.
+The production gate compares full repository trees (including workflows/configuration/docs),
+so differing merge SHAs with identical files pass, but untested content does not. It
+searches the latest 100 runs; redeploy older content on test if necessary.
 
 GitHub approvals depend on repository plan/visibility. Production fails closed when its
 required-reviewer rule cannot be verified. The new deploy-test workflow becomes available

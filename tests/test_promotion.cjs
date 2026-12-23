@@ -6,7 +6,7 @@ const verify = require('../scripts/check-promotion.cjs');
 const sha = '1'.repeat(40), other = '2'.repeat(40), tree = '3'.repeat(40), differentTree = '4'.repeat(40);
 const repository = 'owner/infra';
 
-function fixture({ target = 'test', head = 'dev', mode = 'pull-request', runs, sourceRepo = repository } = {}) {
+function fixture({ target = 'main', head = 'test', mode = 'pull-request', runs, sourceRepo = repository } = {}) {
   const calls = [];
   const context = { repo: { owner: 'owner', repo: 'infra' }, sha: other,
     ref: `refs/heads/${target}`, payload: { pull_request: {
@@ -33,11 +33,17 @@ test('feature → dev requires no earlier environment', async () => {
   assert.equal(f.calls.length, 0);
 });
 
-test('dev → test requires the exact successful dev commit', async () => {
-  const f = fixture();
-  assert.equal((await verify(f.args)).id, 100);
-  assert.equal(f.calls[0].workflow_id, 'deploy-dev.yml');
-  assert.equal(f.calls[0].head_sha, sha);
+test('feature → test is independent of the dev deployment history', async () => {
+  const f = fixture({ target: 'test', head: 'feature/test/change' });
+  f.args.github.rest.actions.listWorkflowRuns = async () => { throw new Error('Dev evidence must not be requested'); };
+  await verify(f.args);
+  assert.equal(f.calls.length, 0);
+});
+
+test('dev → test remains available for an explicit initial configuration sync', async () => {
+  const f = fixture({ target: 'test', head: 'dev' });
+  await verify(f.args);
+  assert.equal(f.calls.length, 0);
 });
 
 test('test → main checks the test workflow', async () => {
@@ -47,14 +53,18 @@ test('test → main checks the test workflow', async () => {
   assert.equal(f.calls[0].branch, 'test');
 });
 
-for (const [target, head] of [['main', 'dev'], ['test', 'feature/change'], ['main', 'feature/change'], ['dev', 'test']]) {
+for (const [target, head] of [['main', 'dev'], ['test', 'main'], ['main', 'feature/test/change'], ['dev', 'test']]) {
   test(`blocked promotion path: ${head} → ${target}`, async () => {
     await assert.rejects(verify(fixture({ target, head }).args));
   });
 }
 
-test('fork branch named dev cannot promote to test', async () => {
-  await assert.rejects(verify(fixture({ sourceRepo: 'someone/infra' }).args), /promotion path/);
+test('fork branch named test cannot promote to production', async () => {
+  await assert.rejects(verify(fixture({ sourceRepo: 'someone/infra' }).args), /test → main/);
+});
+
+test('test PRs must come from this repository', async () => {
+  await assert.rejects(verify(fixture({ target: 'test', head: 'feature/test/change', sourceRepo: 'someone/infra' }).args), /Test PRs/);
 });
 
 test('a successful older commit does not approve a changed PR', async () => {
@@ -90,14 +100,14 @@ test('missing workflow or denied API access fails closed', async () => {
   await assert.rejects(verify(f.args), /Cannot verify/);
 });
 
-test('test deployment accepts identical files with a different merge SHA', async () => {
+test('production deployment accepts identical files with a different merge SHA', async () => {
   const f = fixture({ mode: 'deployment' });
   assert.notEqual(f.args.context.sha, f.run.head_sha);
   assert.equal((await verify(f.args)).id, 100);
   assert.equal(f.calls[0].head_sha, undefined);
 });
 
-test('test deployment cannot accept a tree changed during merge resolution', async () => {
+test('production deployment cannot accept a tree changed during merge resolution', async () => {
   const f = fixture({ mode: 'deployment' });
   f.run.head_commit.tree_id = differentTree;
   await assert.rejects(verify(f.args), /No matching/);
@@ -117,7 +127,7 @@ test('production cannot use a dev deployment as evidence', async () => {
 
 test('manual dispatch on a feature branch is rejected', async () => {
   const f = fixture({ target: 'feature/change', mode: 'deployment' });
-  await assert.rejects(verify(f.args), /only on test or main/);
+  await assert.rejects(verify(f.args), /only on main/);
 });
 
 test('missing tree metadata is resolved from the source commit', async () => {
@@ -130,5 +140,12 @@ test('a fetched source tree must also match the destination', async () => {
   const f = fixture({ mode: 'deployment' });
   delete f.run.head_commit;
   f.args.github.rest.repos.getCommit = async ({ ref }) => ({ data: { commit: { tree: { sha: ref === other ? tree : differentTree } } } });
+  await assert.rejects(verify(f.args), /No matching/);
+});
+
+
+test('a feature-branch deployment alone cannot approve production', async () => {
+  const f = fixture();
+  f.run.head_branch = 'feature/test/change';
   await assert.rejects(verify(f.args), /No matching/);
 });

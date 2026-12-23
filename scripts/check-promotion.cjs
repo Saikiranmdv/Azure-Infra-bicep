@@ -2,7 +2,6 @@
 'use strict';
 
 const stages = {
-  test: { branch: 'dev', workflow: 'deploy-dev.yml' },
   main: { branch: 'test', workflow: 'deploy-test.yml' },
 };
 const shaPattern = /^[0-9a-f]{40}$/;
@@ -25,16 +24,25 @@ async function verify({ github, context, core, mode }) {
       core.info(`Accepted feature promotion: ${pr.head.ref} → dev`);
       return;
     }
+    if (target === 'test') {
+      if (!sameRepository(pr.head.repo?.full_name, repository) || ['test', 'main'].includes(pr.head.ref)) {
+        throw new Error('Test PRs must originate from a feature branch in this repository (or dev for an explicit configuration sync).');
+      }
+      // Dev-to-test selection is manual: a test feature branch can contain only
+      // selected changes instead of every experiment currently deployed in dev.
+      core.info(`Accepted test changes: ${pr.head.ref} → test. Development sign-off is a review decision.`);
+      return;
+    }
     const previous = stages[target];
     if (!previous || pr.head.ref !== previous.branch || !sameRepository(pr.head.repo?.full_name, repository)) {
-      throw new Error('Use the promotion path feature → dev → test → main within this repository.');
+      throw new Error('Use a feature PR into dev/test, then promote test → main within this repository.');
     }
     expectedSha = pr.head.sha;
     if (!shaPattern.test(expectedSha)) throw new Error('The promotion source commit is invalid.');
   } else if (mode === 'deployment') {
     target = context.ref.replace(/^refs\/heads\//, '');
     if (context.ref !== `refs/heads/${target}` || !stages[target] || !shaPattern.test(context.sha)) {
-      throw new Error('Deployment promotion verification is allowed only on test or main.');
+      throw new Error('Production deployment verification is allowed only on main.');
     }
     const commit = await github.rest.repos.getCommit({ ...context.repo, ref: context.sha });
     destinationTree = commit.data.commit.tree.sha;

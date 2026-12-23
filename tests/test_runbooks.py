@@ -187,9 +187,11 @@ class RunbookTests(unittest.TestCase):
         data['properties']['outputs']['automationAccountId']['value'] = account
         data['properties']['outputs']['resourceGroupName']['value'] = 'test-rg'
         report.write_text(json.dumps(data))
-        with patch.dict(os.environ, {'PARAMETER_FILE': 'infra/bicep/parameters/main.test.bicepparam', 'GITHUB_REF': 'refs/heads/test'}):
-            target = RUNBOOKS.deployment_target(self.root, 'test', 'test-sub', 'current-run')
-            self.assertEqual(target, {'id': account, 'location': 'eastus', 'environment': 'test'})
+        for ref in ('refs/heads/test', 'refs/heads/feature/test/new-resource'):
+            with self.subTest(ref=ref), patch.dict(os.environ, {
+                    'PARAMETER_FILE': 'infra/bicep/parameters/main.test.bicepparam', 'GITHUB_REF': ref}):
+                target = RUNBOOKS.deployment_target(self.root, 'test', 'test-sub', 'current-run')
+                self.assertEqual(target, {'id': account, 'location': 'eastus', 'environment': 'test'})
 
     def test_stale_or_cross_subscription_infrastructure_evidence_is_rejected(self):
         self.target_evidence()

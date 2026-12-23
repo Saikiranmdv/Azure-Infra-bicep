@@ -24,6 +24,12 @@ case "$DEPLOYMENT_ENVIRONMENT" in
   *) echo "Unsupported deployment environment: $DEPLOYMENT_ENVIRONMENT" >&2; exit 1 ;;
 esac
 
+# Feature branches created from test use the same scoped test environment. Keep
+# exactly one feature-name segment, matching the GitHub environment branch policy.
+if [[ "$DEPLOYMENT_ENVIRONMENT" == test && "$BRANCH_REF" =~ ^refs/heads/feature/test/[^/]+$ ]]; then
+  EXPECTED_REF="$BRANCH_REF"
+fi
+
 if [[ "$BRANCH_REF" != "$EXPECTED_REF" || "$PARAMETER_PATH" != "$EXPECTED_PARAMETERS" ]]; then
   echo "Refusing deployment: $DEPLOYMENT_ENVIRONMENT requires $EXPECTED_REF and $EXPECTED_PARAMETERS." >&2
   exit 1

@@ -32,6 +32,23 @@ class DeploymentTargetTests(unittest.TestCase):
         result = self.run_check('test', 'infra/bicep/parameters/main.test.bicepparam', 'refs/heads/test', 'test')
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_test_feature_push_uses_only_test_parameters(self):
+        result = self.run_check('test', 'infra/bicep/parameters/main.test.bicepparam', 'refs/heads/feature/test/new-resource', 'test')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_check('test', 'infra/bicep/parameters/main.prod.bicepparam', 'refs/heads/feature/test/new-resource', 'prod')
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_test_rejects_other_feature_names_and_nested_names(self):
+        for ref in ('refs/heads/feature/dev/new-resource', 'refs/heads/feature/test',
+                    'refs/heads/feature/test/new-resource/nested', 'refs/heads/main'):
+            with self.subTest(ref=ref):
+                result = self.run_check('test', 'infra/bicep/parameters/main.test.bicepparam', ref, 'test')
+                self.assertNotEqual(result.returncode, 0)
+
+    def test_test_feature_cannot_use_the_production_identity_context(self):
+        result = self.run_check('production', 'infra/bicep/parameters/main.prod.bicepparam', 'refs/heads/feature/test/new-resource', 'prod')
+        self.assertNotEqual(result.returncode, 0)
+
     def test_test_rejects_wrong_branch_parameters_or_compiled_environment(self):
         for parameters, ref, label in [
             ('main.test.bicepparam', 'refs/heads/dev', 'test'),

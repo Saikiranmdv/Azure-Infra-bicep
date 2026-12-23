@@ -1,8 +1,10 @@
 # Versioned runbook sources
 
 `manifest.json` is the allowlist of runbooks to publish and their runtime definitions.
-The same sources are promoted through feature → dev → test → main; account and resource-group
-names come from the selected infrastructure parameters and successful deployment outputs.
+Develop sources from `dev`, then apply the selected tested feature on a separate
+`feature/test/<name>` branch created from `test`. Merge it back into `test` before
+promoting test → main. Account and resource-group names come from the selected
+infrastructure parameters and successful deployment outputs.
 Keep environment-specific resource names out of scripts; pass them as runbook parameters.
 
 ```text
@@ -32,7 +34,10 @@ tests/test_runbooks.py         # Publisher, target isolation and failure tests
    and SHA-256 fingerprint, not a comparison against Azure's currently published code.
 5. Merge into `dev`. After infrastructure succeeds, the same environment job uploads
    each registered source as a draft, publishes it, then verifies its runtime, published
-   state and content hash. Inspect the dev account before promoting dev → test. Validate the test account before test → main.
+   state and content hash. Inspect the dev account, then apply the selected changes to
+   `feature/test/<name>` from `test`. Each push deploys/publishes to the shared test account.
+   After validation, merge that feature into `test` and wait for its final deployment
+   before opening test → main.
 6. Production uses the same publisher inside the existing `production` approval gate.
    Review both the promotion PR code and the workflow evidence before approving.
 

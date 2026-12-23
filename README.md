@@ -1,13 +1,15 @@
-# Azure infrastructure promotion: feature → dev → test → main
+# Azure infrastructure: independent dev/test features and approved production
 
-Develop on a feature branch from `dev`, deploy to development, promote into an isolated
-test environment, and then promote the tested code to production. All environments use
-shared Bicep modules/runbook sources with separate parameters, groups, accounts and identities.
+Develop a feature from `dev` and validate it in development. When ready, create a separate
+branch from `test`, apply the selected feature and push `feature/test/<name>` to deploy
+into test. Merge the tested feature back into `test`, then promote `test` to `main`.
+Environments share Bicep modules/runbook sources with separate parameters and identities.
 
 | Branch | GitHub environment | Resource group | Automation Account |
 | --- | --- | --- | --- |
 | `dev` | `development` | `rg-security-automation-dev-bicep` | `aa-security-automation-dev` |
 | `test` | `test` | `rg-security-automation-test-bicep` | `aa-security-automation-test` |
+| `feature/test/<name>` | `test` | The same test resource group | The same test Automation Account |
 | `main` | `production` | `rg-security-automation-prod-bicep` | `aa-security-automation-prod` |
 
 Supplied parameters use `eastus` in one subscription. Promotion applies configuration;
@@ -19,22 +21,36 @@ it does not copy Azure resources, data or secrets between groups.
 | --- | --- |
 | Feature → dev PR | Lint/build, source checks, tests, dev Azure validation and what-if |
 | Merge into dev | Automatically deploy development infrastructure and publish runbooks |
-| Dev → test PR | Exact source commit must have a successful dev deployment; preview test parameters |
-| Merge into test | Verify the same repository content passed dev, then deploy/publish into test |
+| Push to feature/test/name | Local checks, then full Azure validation/what-if and test deployment/publication |
+| Feature → test PR | Test parameters are used for validation and what-if; dev readiness is a review decision |
+| Merge into test | Deploy/publish the final test branch version, establishing production promotion evidence |
 | Test → main PR | Exact source commit must have a successful test deployment; preview prod parameters |
 | Merge into main | Verify the same repository content passed test, run preflight, require production approval, then deploy/publish |
 
-Feature → test/main and dev → main PRs are rejected. Configure branch protection on all
+Feature → main and dev → main PRs are rejected. Feature PRs into dev/test are supported;
+an explicit dev → test sync is also allowed for initial shared configuration. Configure protection on all
 three long-lived branches to require PRs, trusted review and passing checks. Keep production
 required reviewers and restrict its environment to main.
 
-`scripts/check-promotion.cjs` reads the previous environment's deployment workflow runs.
-PR checks require the exact source SHA. Deployment gates compare Git repository tree IDs:
+Dev-to-test selection is manual. The pipeline does not compare the test feature with the
+entire dev tree, since dev may contain unrelated experiments. Apply the same reviewed
+implementation, preferably by cherry-picking its feature commits instead of rewriting it.
+
+For production, `scripts/check-promotion.cjs` reads successful test workflow runs.
+The test → main PR requires the exact source SHA. Production compares repository tree IDs:
 merge/squash commits may have different SHAs but must contain the same files as the tested
-version. Merge-resolution changes or destination-only edits must pass the preceding
-stage first. Manual dispatch/direct pushes to test/main also run the gate. A newer matching
+version. Merge-resolution changes or destination-only edits must pass a test deployment
+first. Manual dispatch/direct pushes to main also run the gate. A newer matching
 failed, cancelled or unfinished run blocks an older success. Search is bounded to the latest
-100 runs; redeploy older content upstream if its evidence has fallen outside that window.
+100 runs; redeploy older content on test if its evidence has fallen outside that window.
+
+Use exactly one feature-name segment after `feature/test/`. All those branches share the
+test resource group and one deployment lock. They are not isolated environments; another
+feature push can update shared resources. Feature pushes use the existing test environment
+identity for full Azure validate/what-if before deployment. No per-feature Azure federation
+is needed. PR previews use the existing pull_request preview trust; the test branch itself
+retains its separate read-only Azure preview. Production requires a successful deployment
+from branch `test`, not merely a feature branch deployment.
 
 Successful test deployment proves infrastructure deployment, source publication and the
 configured checks. It does not run security automations or prove their business behavior.
@@ -52,11 +68,11 @@ remain manually registered; editing these files does not create cloud identities
 
 ```text
 .github/workflows/
-  pr-validation.yml          # PRs to dev/test/main and previous-stage deployment check
+  pr-validation.yml          # PRs to dev/test/main; test evidence required for main
   deploy-dev.yml             # Development deployment
-  deploy-test.yml            # Dev evidence → test validation/deployment
+  deploy-test.yml            # Test and feature/test/* pushes → test deployment
   deploy.yml                 # Test evidence → production preflight/approval/deployment
-  _verify-promotion.yml       # Read-only proof of the previous environment's deployment
+  _verify-promotion.yml       # Read-only proof of successful test deployment for production
   _validate-bicep.yml         # Shared lint, tests, validation and what-if
   _deploy-bicep.yml           # Shared infrastructure and runbook publishing job
 infra/bicep/

@@ -1,4 +1,4 @@
-name: Verify previous environment deployment
+name: Verify test deployment before production
 
 on:
   workflow_call: {}
@@ -7,7 +7,7 @@ permissions: {}
 
 jobs:
   verify:
-    name: Verify previous environment succeeded for this code
+    name: Verify test succeeded for the production code
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -19,7 +19,7 @@ jobs:
         with:
           persist-credentials: false
       # Comparing repository trees handles merge/squash commits with different SHAs.
-      # This also protects manual dispatch and direct pushes to test/main.
+      # This also protects manual dispatch and direct pushes to main.
       - name: Require the same code to have deployed successfully in the previous environment
         uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         with:
