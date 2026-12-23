@@ -1,235 +1,163 @@
-# Azure infrastructure promotion: feature → dev → main
+# Azure infrastructure: independent dev/test features and approved production
 
-The same Bicep modules deploy an Automation Account and runbook runtimes into separate
-development and production resource groups. The workflow then publishes versioned runbook
-sources into that environment's account. Parameter files supply names, locations and tags.
-Merging code promotes the desired configuration; it does not copy Azure resources or data.
+Develop a feature from `dev` and validate it in development. When ready, create a separate
+branch from `test`, apply the selected feature and push `feature/test/<name>` to deploy
+into test. Merge the tested feature back into `test`, then promote `test` to `main`.
+Environments share Bicep modules/runbook sources with separate parameters and identities.
 
-| Change | Pipeline behavior | Azure target |
-| --- | --- | --- |
-| Feature PR targeting `dev` | Lint, compilation, tests, Azure validation and what-if | Preview development parameters |
-| Feature PR merged into `dev` | Preflight, then automatic development deployment | `rg-security-automation-dev-bicep` / `aa-security-automation-dev` |
-| `dev` PR targeting `main` | Promotion-path check and production preflight | Preview production parameters |
-| `dev` merged into `main` | Preflight, required manual approval, then production deployment | `rg-security-automation-prod-bicep` / `aa-security-automation-prod` |
+| Branch | GitHub environment | Resource group | Automation Account |
+| --- | --- | --- | --- |
+| `dev` | `development` | `rg-security-automation-dev-bicep` | `aa-security-automation-dev` |
+| `test` | `test` | `rg-security-automation-test-bicep` | `aa-security-automation-test` |
+| `feature/test/<name>` | `test` | The same test resource group | The same test Automation Account |
+| `main` | `production` | `rg-security-automation-prod-bicep` | `aa-security-automation-prod` |
 
-Use feature branches created from `dev`. Production PRs must originate from this
-repository's `dev` branch. Configure branch protection on both long-lived branches to
-require PRs and passing checks; push triggers also run for direct pushes if those remain
-permitted. Dependabot now opens new updates against `dev`.
+Supplied parameters use `eastus` in one subscription. Promotion applies configuration;
+it does not copy Azure resources, data or secrets between groups.
 
-## Repository layout
+## Promotion gates
+
+| Action | Required checks and result |
+| --- | --- |
+| Feature → dev PR | Lint/build, source checks, tests, dev Azure validation and what-if |
+| Merge into dev | Automatically deploy development infrastructure and publish runbooks |
+| Push to feature/test/name | Local checks, then full Azure validation/what-if and test deployment/publication |
+| Feature → test PR | Test parameters are used for validation and what-if; dev readiness is a review decision |
+| Merge into test | Deploy/publish the final test branch version, establishing production promotion evidence |
+| Test → main PR | Exact source commit must have a successful test deployment; preview prod parameters |
+| Merge into main | Verify the same repository content passed test, run preflight, require production approval, then deploy/publish |
+
+Feature → main and dev → main PRs are rejected. Feature PRs into dev/test are supported;
+an explicit dev → test sync is also allowed for initial shared configuration. Configure protection on all
+three long-lived branches to require PRs, trusted review and passing checks. Keep production
+required reviewers and restrict its environment to main.
+
+Dev-to-test selection is manual. The pipeline does not compare the test feature with the
+entire dev tree, since dev may contain unrelated experiments. Apply the same reviewed
+implementation, preferably by cherry-picking its feature commits instead of rewriting it.
+
+For production, `scripts/check-promotion.cjs` reads successful test workflow runs.
+The test → main PR requires the exact source SHA. Production compares repository tree IDs:
+merge/squash commits may have different SHAs but must contain the same files as the tested
+version. Merge-resolution changes or destination-only edits must pass a test deployment
+first. Manual dispatch/direct pushes to main also run the gate. A newer matching
+failed, cancelled or unfinished run blocks an older success. Search is bounded to the latest
+100 runs; redeploy older content on test if its evidence has fallen outside that window.
+
+Use exactly one feature-name segment after `feature/test/`. All those branches share the
+test resource group and one deployment lock. They are not isolated environments; another
+feature push can update shared resources. Feature pushes use the existing test environment
+identity for full Azure validate/what-if before deployment. No per-feature Azure federation
+is needed. PR previews use the existing pull_request preview trust; the test branch itself
+retains its separate read-only Azure preview. Production requires a successful deployment
+from branch `test`, not merely a feature branch deployment.
+
+Successful test deployment proves infrastructure deployment, source publication and the
+configured checks. It does not run security automations or prove their business behavior.
+Perform relevant functional validation in test before opening test → main and approving prod.
+Existing schedules, if any, use newly published code on their next execution.
+
+## Repository setup
+
+Follow **[SETUP.md](SETUP.md)** for prerequisites, all OIDC identities and federation,
+GitHub environments, administrator RBAC bootstrap and rollout across dev, test and
+production. Bootstrap requires separate preview, development, test and production
+client IDs. Register applications manually before running the helper; editing
+these files alone does not create cloud identities or resources.
+
+## Repository map
 
 ```text
 .github/workflows/
-  pr-validation.yml          # PRs to dev/main; enforce dev → main promotion
-  deploy-dev.yml             # Push to dev → development preflight and deployment
-  deploy.yml                 # Push to main → preflight → production approval
+  pr-validation.yml          # PRs to dev/test/main; test evidence required for main
+  deploy-dev.yml             # Development deployment
+  deploy-test.yml            # Test and feature/test/* pushes → test deployment
+  deploy.yml                 # Test evidence → production preflight/approval/deployment
+  _verify-promotion.yml       # Read-only proof of successful test deployment for production
   _validate-bicep.yml         # Shared lint, tests, validation and what-if
-  _deploy-bicep.yml           # Shared deployment; environment-scoped writer identity
+  _deploy-bicep.yml           # Shared infrastructure and runbook publishing job
 infra/bicep/
-  main.bicep                 # Subscription orchestration: RG → account module
-  parameters/
-    main.dev.bicepparam
-    main.prod.bicepparam
-  modules/
-    resourceGroup.bicep
-    automation/automationAccount.bicep
-    workers/                 # Future worker infrastructure
-    runbookAssets/runtimeEnvironments.bicep
-infra/rbac/
-  preview-role.json
-  subscription-deployment-role.json
-  environment-deployer-role.json
+  main.bicep                 # Subscription: RG → account → runtimes
+  parameters/main.dev.bicepparam
+  parameters/main.test.bicepparam
+  parameters/main.prod.bicepparam
+  modules/resourceGroup.bicep
+  modules/automation/automationAccount.bicep
+  modules/runbookAssets/runtimeEnvironments.bicep
+  modules/workers/           # Reserved for future workers
+infra/rbac/                  # Preview/subscription deployment/environment role templates
 scripts/
   setup-bicep.sh
   validate.sh                # lint / validate / what-if
-  check-deployment-target.sh # Enforce branch, environment and compiled parameters
-  deploy.sh                  # Full validation, fresh what-if, deployment
+  check-deployment-target.sh # Branch/environment/compiled parameter guard
+  check-promotion.cjs        # GitHub deployment evidence
+  deploy.sh                  # Full validation, fresh preview and deployment
   runbooks.py                # Source validation, draft upload, publish and verification
-  test-runbooks.ps1          # Syntax checks and harmless local example tests
+  test-runbooks.ps1          # Syntax and harmless local sample tests
+  check-rbac-actions.py      # Role syntax/catalog/effective permission checks
   bootstrap-environment-rbac.sh
 runbooks/
-  manifest.json              # Runbook names, source paths and runtime definitions
+  manifest.json
   powershell/Get-AutomationDeploymentInfo.ps1
+tests/                      # Python helpers and Node promotion-gate tests
 ```
 
-## One-time Azure and GitHub setup
+## Authentication and permissions
 
-The workflow code alone does not create deployment identities or environment settings.
-Keep the existing preview and production identities. Register a separate development
-application manually, then give each writer only its own resource-group permissions.
+Repository variables: `AZURE_PREVIEW_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
+and optional `AZURE_DEPLOYMENT_LOCATION` (default eastus). Each GitHub environment has
+its own `AZURE_CLIENT_ID`. IDs are configuration; no long-lived client secret is used.
 
-### 1. Register the development application manually
+Preview has subscription metadata/account/runbook/runtime reads and validation/what-if,
+without resource writes. Each writer has subscription deployment operations and an
+additional deployment role only on its own group. Runtime managed identities receive no
+target access automatically. CI cannot grant itself new roles.
 
-In Microsoft Entra ID → App registrations → New registration, create
-`gh-Saikiranmdv-Azure-Infra-bicep-development`, single tenant, with no redirect URI or
-client secret. Record its Application (client) ID.
+The administrator bootstrap checks distinct identities, distinct groups, environment
+parameters and role actions before mutation. It precreates missing groups to permit
+RG-scoped role assignments. Existing assignments are preserved; review legacy broad roles.
 
-Add its federated credential using these exact values for this repository:
+Azure currently omits runtime action literals from its custom-role catalog. The templates
+use whole-segment `automationAccounts/*/read` and `/*/write`, with exclusions for unrelated
+categories and draft test jobs. Partial `r*` wildcards are invalid. The bootstrap checks
+syntax, live registration and effective permissions; CI uses the recorded catalog and
+regression tests. NotActions only subtracts from that role; other assignments can grant
+access, and already-assigned wildcards may cover future operations. Review provider changes
+and switch to explicit runtime operations when registered by Azure.
 
-| Field | Value |
-| --- | --- |
-| Issuer | `https://token.actions.githubusercontent.com` |
-| Audience | `api://AzureADTokenExchange` |
-| Name | `github-development` |
-| Subject | `repo:Saikiranmdv@138604057/Azure-Infra-bicep@1438295432:environment:development` |
+## Runbook and deployment behavior
 
-On the existing **preview application**, add credential `github-dev` with subject:
+See [runbooks/README.md](runbooks/README.md) for adding sources, dependencies and recovery.
+Bicep owns accounts/runtimes; `scripts/runbooks.py` owns runbook metadata/content through
+authenticated ARM calls. It uploads drafts, publishes and verifies the published bytes.
+What-if may show an existing runbook as `Ignore` because it is not declared in Bicep.
+Review code diffs and source reports separately. Production approval covers deployment
+and publication. Publishing never starts a job or creates a schedule.
 
-```text
-repo:Saikiranmdv@138604057/Azure-Infra-bicep@1438295432:ref:refs/heads/dev
-```
+Removing a declaration/manifest entry does not delete an Azure resource. Incremental
+deployment recreates missing declared resources. Changes are not transactional and have
+no automatic rollback. Review full evidence when recovering. The post-approval what-if
+refresh does not automatically request a second approval.
 
-Use the same issuer/audience. Preserve its existing `main` and `pull_request` credentials.
-Feature branches do not need their own federated credentials: authenticated PR previews
-use the repository's `pull_request` subject. Keep the production writer's federation
-restricted to `environment:production`.
+Accounts use Basic SKU, system-assigned identity, disabled local auth and disabled public
+network access. ARM management remains available. Appropriate networking/DNS, extension-based
+workers and runtime dependencies must be added before hybrid execution.
 
-### 2. Create the development GitHub environment
-
-In Settings → Environments, create **development**:
-
-- Allow only branch `dev` under Selected branches and tags.
-- Add environment variable **AZURE_CLIENT_ID** containing the development application's
-  client ID. This environment intentionally has no required reviewers, so deployment can
-  run automatically after the preflight job.
-
-Keep **production** restricted to branch `main`, with Required reviewers configured.
-Its environment variable **AZURE_CLIENT_ID** remains the production application's ID.
-The production workflow verifies the reviewer rule before requesting deployment.
-
-Both use the existing repository variables **AZURE_PREVIEW_CLIENT_ID**,
-**AZURE_TENANT_ID**, **AZURE_SUBSCRIPTION_ID**, and optionally
-**AZURE_DEPLOYMENT_LOCATION** (default `eastus`). IDs are configuration, not client secrets.
-The supplied dev/prod parameters target different groups in the same subscription.
-If later splitting subscriptions, also separate preview configuration and role assignments.
-
-### 3. Bootstrap resource groups and narrow RBAC
-
-Run the following **yourself as an Azure administrator**, after creating the development
-application. The script creates no application, secret or federated credential.
-It creates missing environment groups so resource-group-scoped roles can be assigned,
-then creates/updates the required custom roles and assignments. Bicep subsequently manages
-these groups and their Automation Accounts.
-
-```bash
-az login
-az account set --subscription 'YOUR-SUBSCRIPTION-ID'
-export SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
-export TENANT_ID="$(az account show --query tenantId --output tsv)"
-export PREVIEW_CLIENT_ID='EXISTING-PREVIEW-CLIENT-ID'
-export DEVELOPMENT_CLIENT_ID='NEW-DEVELOPMENT-CLIENT-ID'
-export PRODUCTION_CLIENT_ID='EXISTING-PRODUCTION-CLIENT-ID'
-
-bash scripts/setup-bicep.sh
-bash scripts/validate.sh lint
-az provider register --namespace Microsoft.Automation --wait
-bash scripts/bootstrap-environment-rbac.sh
-```
-
-Bootstrap permissions include Entra service-principal reads plus subscription resource-group
-creation, provider registration, custom-role definition writes and role-assignment writes.
-These administrative permissions are not granted to CI.
-
-| Identity | Assignment scope | Allowed operations |
-| --- | --- | --- |
-| Preview | Subscription | RG/deployment metadata reads, account/runtime reads, validate and what-if; no resource writes |
-| Development writer | Subscription | Deployment operations and metadata reads |
-| Development writer | Dev group only | Group update, nested deployments, account management and runbook publication |
-| Production writer | Subscription | Deployment operations and metadata reads |
-| Production writer | Prod group only | Group update, nested deployments, account management and runbook publication |
-
-The bootstrap preserves existing permissions. For strict group isolation, review and
-remove obsolete broad assignments such as the old subscription-wide Foundation Resource
-Group Deployer role after verifying the replacement roles. It otherwise continues granting
-subscription-wide group metadata writes. No account deletion, runtime data access, role
-assignment or job execution permissions are added to the new writer roles. Runbook
-publication permissions include metadata read/write, draft upload, publish and status reads.
-Runtime resources require child-resource authorization, but Azure currently omits the
-literal `runtimeEnvironments/read` and `/write` operations from its custom-role catalog.
-Adding those literals fails with `InvalidActionOrNotAction`, even though deployment
-validation requests them. The templates therefore use
-`Microsoft.Automation/automationAccounts/r*/read` for preview and writers, plus
-`Microsoft.Automation/automationAccounts/r*/write` for writers. These patterns match
-registered runbook operations and also cover runtime operations, including runtime
-package configuration. Writers exclude `runbooks/draft/testJob/*` in `NotActions` so
-the write pattern does not authorize test-job execution. These exclusions apply only
-to this role; other assignments can still grant access.
-
-The wildcard read pattern also permits reading runbook content/status; preview remains
-read-only. Writer assignments remain on their own environment groups. No Automation
-job, schedule, key-listing or deletion permissions are added. Review any future new
-resource types beginning with `r`, since wildcard permissions can include future actions.
-The bootstrap checks the live Automation operation catalog before making changes;
-CI checks a recorded catalog snapshot in `tests/fixtures/automation-operations.json`.
-Rerun the bootstrap when role templates change, then allow time for Azure RBAC
-propagation before rerunning failed GitHub jobs.
-
-### 4. Protect branches and roll out the pipeline
-
-For `dev` and `main`, require PRs and successful **Verify branch promotion path** and
-**Validate Bicep** checks in repository rulesets/branch protection. Require trusted review
-for workflows, scripts, Bicep, and RBAC changes. Keep fork write tokens disabled.
-Only trusted same-repository PRs receive Azure previews; forks and Dependabot receive local
-lint/build/tests. Move approved external changes to a trusted branch for Azure preflight.
-Retarget existing Dependabot PRs from `main` to `dev` if necessary.
-
-After the manual Azure/GitHub setup is complete, merge the feature PR into `dev`. Its push
-runs the development pipeline. Verify the development Automation Account in Azure before
-opening a **dev → main** promotion PR. That PR previews the production target. After merging,
-review the production run's what-if summary/artifact and select **Review deployments →
-production → Approve and deploy**, or reject it. Prevent self-review only when another
-reviewer is available. GitHub must support Required reviewers for the repository's plan
-and visibility; the pipeline fails if that rule is missing.
-
-For later features:
-
-```bash
-git switch dev
-git pull --ff-only origin dev
-git switch -c feature/add-your-resource
-# Edit shared modules; use dev/prod parameter files for environment-specific values.
-# Commit/push, open a feature → dev PR, then promote dev → main after dev succeeds.
-```
-
-A deployment applies the entire desired template. It creates missing resources and updates
-existing ones; it does not create a new account for every commit. Removing a resource from
-an incremental template does not delete it. Runtime data and secrets are not promoted by Git.
-
-## Manage runbook code
-
-See [runbooks/README.md](runbooks/README.md) for adding PowerShell/Python sources,
-runtime dependencies, publication evidence and recovery. The initial harmless example
-is `Get-AutomationDeploymentInfo`, using a Bicep-managed PowerShell 7.4 runtime.
-Dev publishes automatically after infrastructure; production publication runs inside
-the existing approval gate. Review runbook source diffs and the source hash summary
-alongside what-if, which does not explain script behavior.
-
-**Before merging runbook support**, rerun the administrator bootstrap command block in
-step 3 above to update the existing environment deployment role. No new identities,
-secrets or GitHub variables are needed. The bootstrap only changes permissions when you
-run it; editing the role JSON does not update Azure by itself.
-
-## Local verification and operational notes
+## Local verification
 
 ```bash
 bash scripts/setup-bicep.sh
 bash scripts/validate.sh lint
 python3 scripts/runbooks.py validate
+python3 scripts/check-rbac-actions.py tests/fixtures/automation-operations.json \
+  infra/rbac/preview-role.json infra/rbac/environment-deployer-role.json
 pwsh -NoProfile -File scripts/test-runbooks.ps1
 python3 -m unittest discover -s tests -v
+node --test tests/test_promotion.cjs
 ```
 
-Compiled JSON lives in `.build/bicep/`; CI evidence lives in `.build/reports/`. Deployment
-jobs verify the branch/environment/compiled parameter mapping before OIDC, then perform
-full provider permission validation and a fresh what-if. Failed or invalid previews,
-predicted deletions, and unsupported changes block deployment. Dev and prod each have a
-separate concurrency lock. There is no automatic rollback for partially applied changes.
-Production approval reviews a point-in-time preview; the post-approval refresh does not
-request a second approval or compare plans automatically.
-
-Automation Accounts use the Basic SKU, a system-assigned identity, disabled local auth and
-disabled public network access. ARM management still works. Add Private Link/DNS before
-using Hybrid Worker/webhook endpoints. Runbooks are published but never executed by this
-pipeline. No workers, schedules or runtime target RBAC are created; identity enablement
-alone grants no access to automation targets.
+Use Azure CLI, Python, jq, PowerShell and Node for the respective commands. Bicep is pinned
+in `.bicep-version`. Build/evidence files live under ignored `.build/` and Actions artifacts.
+Each environment has its own deployment concurrency lock. Failed previews, deletions and
+unsupported changes block deployment; only trusted same-repo PRs get Azure preflight.
+Actions are pinned; Dependabot targets dev. Dedicated security scanners are not added here.

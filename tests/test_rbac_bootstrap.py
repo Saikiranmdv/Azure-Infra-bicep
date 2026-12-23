@@ -87,10 +87,10 @@ class RbacBootstrapTests(unittest.TestCase):
         self.root = Path(self.directory.name)
         shutil.copytree(ROOT / 'scripts', self.root / 'scripts')
         shutil.copytree(ROOT / 'infra/rbac', self.root / 'infra/rbac')
-        for label in ('dev', 'prod'):
+        for label in ('dev', 'test', 'prod'):
             path = self.root / f'.build/bicep/parameters/main.{label}.json'
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({'parameters': {'resourceGroups': {'value': [
+            path.write_text(json.dumps({'parameters': {'environment': {'value': label}, 'resourceGroups': {'value': [
                 {'name': f'rg-security-automation-{label}-bicep', 'location': 'eastus'}
             ]}}}))
         (self.root / 'bin').mkdir()
@@ -109,6 +109,7 @@ class RbacBootstrapTests(unittest.TestCase):
             'AZ_BOOTSTRAP_OPERATIONS': str(ROOT / 'tests/fixtures/automation-operations.json'),
             'SUBSCRIPTION_ID': 'test-subscription', 'TENANT_ID': 'test-tenant',
             'PREVIEW_CLIENT_ID': 'preview', 'DEVELOPMENT_CLIENT_ID': 'dev',
+            'TEST_CLIENT_ID': 'test',
             'PRODUCTION_CLIENT_ID': 'prod'
         }
 
@@ -122,10 +123,11 @@ class RbacBootstrapTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
         state = json.loads(self.state_path.read_text())
         self.assertEqual(len(state['roles']), 3)
-        self.assertEqual(len(state['assignments']), 5)
-        self.assertEqual(len([call for call in state['calls'] if call[:3] == ['role', 'assignment', 'create']]), 5)
+        self.assertEqual(len(state['assignments']), 7)
+        self.assertEqual(len([call for call in state['calls'] if call[:3] == ['role', 'assignment', 'create']]), 7)
         self.assertEqual(state['groups'].count('rg-security-automation-dev-bicep'), 1)
-        for principal, group in [('principal-dev', 'dev'), ('principal-prod', 'prod')]:
+        self.assertEqual(state['groups'].count('rg-security-automation-test-bicep'), 1)
+        for principal, group in [('principal-dev', 'dev'), ('principal-test', 'test'), ('principal-prod', 'prod')]:
             scoped = [item for item in state['assignments'] if item['principal'] == principal and '/resourceGroups/' in item['scope']]
             self.assertEqual(len(scoped), 1)
             self.assertEqual(scoped[0]['scope'], f'/subscriptions/test-subscription/resourceGroups/rg-security-automation-{group}-bicep')
@@ -176,7 +178,7 @@ class RbacBootstrapTests(unittest.TestCase):
 
     def test_writers_can_manage_types_and_publish_only_in_their_own_group(self):
         allowed = self.permissions()
-        for environment, other in [('dev', 'prod'), ('prod', 'dev')]:
+        for environment, other in [('dev', 'test'), ('test', 'prod'), ('prod', 'dev')]:
             principal = 'principal-' + environment
             scope = f'/subscriptions/test-subscription/resourceGroups/rg-security-automation-{environment}-bicep/providers/Microsoft.Automation/automationAccounts/account/runtimeEnvironments/runtime'
             for resource_type in self.managed_automation_types():
@@ -185,10 +187,40 @@ class RbacBootstrapTests(unittest.TestCase):
                     self.assertFalse(allowed(principal, resource_type + '/' + operation,
                                              scope.replace(f'-{environment}-bicep', f'-{other}-bicep')), resource_type)
             self.assertTrue(allowed(principal, 'Microsoft.Automation/automationAccounts/runbooks/publish/action', scope))
-            for action in ('jobs/write', 'runbooks/delete', 'schedules/write', 'listKeys/action',
+            for action in ('jobs/read', 'jobs/write', 'runbooks/delete', 'schedules/read', 'schedules/write', 'listKeys/action',
                            'runbooks/draft/testJob/write', 'runbooks/draft/testJob/resume/action',
-                           'runtimeEnvironments/delete', 'runtimeEnvironments/packages/delete', 'credentials/write'):
+                           'runtimeEnvironments/delete', 'runtimeEnvironments/packages/delete',
+                           'credentials/read', 'credentials/write', 'agentRegistrationInformation/read'):
                 self.assertFalse(allowed(principal, 'Microsoft.Automation/automationAccounts/' + action, scope), action)
+
+    def test_test_identity_cannot_be_shared_with_another_environment(self):
+        self.env['TEST_CLIENT_ID'] = self.env['PRODUCTION_CLIENT_ID']
+        result = self.run_bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('separate preview, development, test and production', result.stderr)
+        state = json.loads(self.state_path.read_text())
+        self.assertEqual(state['roles'], {})
+        self.assertEqual(state['assignments'], [])
+
+    def test_test_identity_is_required_before_any_mutation(self):
+        del self.env['TEST_CLIENT_ID']
+        result = self.run_bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('TEST_CLIENT_ID', result.stderr)
+        self.assertEqual(json.loads(self.state_path.read_text())['calls'], [])
+
+    def test_environments_cannot_share_a_resource_group(self):
+        path = self.root / '.build/bicep/parameters/main.test.json'
+        parameters = json.loads(path.read_text())
+        parameters['parameters']['resourceGroups']['value'][0]['name'] = 'RG-SECURITY-AUTOMATION-DEV-BICEP'
+        path.write_text(json.dumps(parameters))
+        result = self.run_bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('different resource group', result.stderr)
+        state = json.loads(self.state_path.read_text())
+        self.assertEqual(state['roles'], {})
+        self.assertEqual(state['assignments'], [])
+        self.assertFalse(any(call[:2] == ['group', 'create'] for call in state['calls']))
 
     def test_rerun_updates_existing_roles_without_reassigning_identities(self):
         # Model an existing deployment that predates runtime support, then rerun
@@ -198,7 +230,8 @@ class RbacBootstrapTests(unittest.TestCase):
             path = self.root / 'infra/rbac' / name
             originals[path] = path.read_text()
             role = json.loads(originals[path])
-            role['Actions'] = [action for action in role['Actions'] if '/runtimeEnvironments/' not in action and '/r*/' not in action]
+            role['Actions'] = [action for action in role['Actions']
+                               if '/runtimeEnvironments/' not in action and '/automationAccounts/*/' not in action]
             path.write_text(json.dumps(role))
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -225,6 +258,44 @@ class RbacBootstrapTests(unittest.TestCase):
         self.assertEqual(state['roles'], {})
         self.assertEqual(state['assignments'], [])
         self.assertFalse(any(call[:2] == ['group', 'create'] for call in state['calls']))
+
+    def test_partial_wildcards_are_rejected_before_cloud_mutations(self):
+        role_path = self.root / 'infra/rbac/preview-role.json'
+        role = json.loads(role_path.read_text())
+        role['Actions'].append('Microsoft.Automation/automationAccounts/r*/read')
+        role_path.write_text(json.dumps(role))
+        result = self.run_bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('wildcards must occupy an entire path segment', result.stderr)
+        state = json.loads(self.state_path.read_text())
+        self.assertEqual(state['roles'], {})
+        self.assertEqual(state['assignments'], [])
+        self.assertFalse(any(call[:2] == ['group', 'create'] for call in state['calls']))
+
+    def test_removing_job_exclusion_is_rejected_before_cloud_mutations(self):
+        role_path = self.root / 'infra/rbac/environment-deployer-role.json'
+        role = json.loads(role_path.read_text())
+        role['NotActions'].remove('Microsoft.Automation/automationAccounts/jobs/*')
+        role_path.write_text(json.dumps(role))
+        result = self.run_bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('outside the deployment policy', result.stderr)
+        state = json.loads(self.state_path.read_text())
+        self.assertEqual(state['roles'], {})
+        self.assertEqual(state['assignments'], [])
+
+    def test_new_provider_resource_category_requires_review_before_bootstrap(self):
+        catalog = json.loads(Path(self.env['AZ_BOOTSTRAP_OPERATIONS']).read_text())
+        catalog.append('Microsoft.Automation/automationAccounts/newCapability/write')
+        path = self.root / 'new-operations.json'
+        path.write_text(json.dumps(catalog))
+        self.env['AZ_BOOTSTRAP_OPERATIONS'] = str(path)
+        result = self.run_bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('outside the deployment policy', result.stderr)
+        state = json.loads(self.state_path.read_text())
+        self.assertEqual(state['roles'], {})
+        self.assertEqual(state['assignments'], [])
 
 
 if __name__ == '__main__':

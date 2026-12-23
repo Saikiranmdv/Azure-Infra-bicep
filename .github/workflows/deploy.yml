@@ -16,8 +16,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  promotion:
+    name: Require successful test deployment
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/_verify-promotion.yml
+
   plan:
     name: Bicep lint, validation and what-if
+    needs: promotion
     # Also prevent manual dispatch from a feature branch.
     if: github.ref == 'refs/heads/main'
     permissions:

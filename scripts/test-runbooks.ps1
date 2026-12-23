@@ -22,7 +22,7 @@ foreach ($entry in $manifest.runbooks) {
 }
 
 $sample = Join-Path $root 'runbooks/powershell/Get-AutomationDeploymentInfo.ps1'
-foreach ($environment in @('dev', 'prod')) {
+foreach ($environment in @('dev', 'test', 'prod')) {
     $result = & $sample -Environment $environment | ConvertFrom-Json
     if ($result.Environment -ne $environment -or $result.Runbook -ne 'Get-AutomationDeploymentInfo') {
         throw "Example runbook returned incorrect output for $environment."
@@ -33,4 +33,4 @@ foreach ($environment in @('dev', 'prod')) {
     # ConvertFrom-Json may materialize ISO dates as DateTime on newer PowerShell.
     $null = [DateTimeOffset] $result.TimestampUtc
 }
-Write-Output 'Harmless example passed for dev and prod. No Azure job was started.'
+Write-Output 'Harmless example passed for dev, test and prod. No Azure job was started.'

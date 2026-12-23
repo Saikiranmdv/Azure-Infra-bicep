@@ -1,4 +1,4 @@
-# Shared by PR checks and the production pipeline. No deployment write identity is used here.
+# Shared by PR checks and all environment pipelines. No deployment write identity is used here.
 name: Reusable Bicep validation
 
 on:
@@ -50,6 +50,7 @@ jobs:
         run: |
           for script in scripts/*.sh; do bash -n "$script"; done
           python3 -m unittest discover -s tests -v
+          node --test tests/test_promotion.cjs
       - name: Retain runbook source hashes for code review
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

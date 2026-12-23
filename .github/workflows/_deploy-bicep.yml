@@ -21,7 +21,7 @@ jobs:
     name: Deploy ${{ inputs.environment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # production has Required reviewers; development deliberately deploys automatically.
+    # Production has Required reviewers; development and test deploy after their checks.
     environment:
       name: ${{ inputs.environment }}
       url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

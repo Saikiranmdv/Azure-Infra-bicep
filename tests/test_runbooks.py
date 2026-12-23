@@ -175,6 +175,24 @@ class RunbookTests(unittest.TestCase):
         with patch.dict(os.environ, {'PARAMETER_FILE': 'infra/bicep/parameters/main.dev.bicepparam', 'GITHUB_REF': 'refs/heads/dev'}):
             self.assertEqual(RUNBOOKS.deployment_target(self.root, 'development', 'test-sub', 'current-run'), self.target)
 
+    def test_test_runbooks_target_the_test_account_and_group(self):
+        report = self.target_evidence()
+        parameters = self.root / '.build/bicep/parameters/main.test.json'
+        parameters.write_text(json.dumps({'parameters': {
+            'environment': {'value': 'test'},
+            'resourceGroups': {'value': [{'name': 'test-rg', 'location': 'eastus'}]},
+            'automationAccountName': {'value': 'test-account'}}}))
+        data = RUNBOOKS.read_json(report)
+        account = ACCOUNT.replace('/dev-rg/', '/test-rg/').replace('/dev-account', '/test-account')
+        data['properties']['outputs']['automationAccountId']['value'] = account
+        data['properties']['outputs']['resourceGroupName']['value'] = 'test-rg'
+        report.write_text(json.dumps(data))
+        for ref in ('refs/heads/test', 'refs/heads/feature/test/new-resource'):
+            with self.subTest(ref=ref), patch.dict(os.environ, {
+                    'PARAMETER_FILE': 'infra/bicep/parameters/main.test.bicepparam', 'GITHUB_REF': ref}):
+                target = RUNBOOKS.deployment_target(self.root, 'test', 'test-sub', 'current-run')
+                self.assertEqual(target, {'id': account, 'location': 'eastus', 'environment': 'test'})
+
     def test_stale_or_cross_subscription_infrastructure_evidence_is_rejected(self):
         self.target_evidence()
         with patch.dict(os.environ, {'PARAMETER_FILE': 'infra/bicep/parameters/main.dev.bicepparam', 'GITHUB_REF': 'refs/heads/dev'}):
