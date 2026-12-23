@@ -57,12 +57,13 @@ configured checks. It does not run security automations or prove their business 
 Perform relevant functional validation in test before opening test → main and approving prod.
 Existing schedules, if any, use newly published code on their next execution.
 
-## Set up test
+## Repository setup
 
-Follow **[SETUP_TEST.md](SETUP_TEST.md)** for the branch, OIDC identity, preview federation,
-GitHub environment, administrator RBAC bootstrap and first rollout. The helper now requires
-`TEST_CLIENT_ID` alongside the existing preview/development/production IDs. Applications
-remain manually registered; editing these files does not create cloud identities or resources.
+Follow **[SETUP.md](SETUP.md)** for prerequisites, all OIDC identities and federation,
+GitHub environments, administrator RBAC bootstrap and rollout across dev, test and
+production. Bootstrap requires separate preview, development, test and production
+client IDs. Register applications manually before running the helper; editing
+these files alone does not create cloud identities or resources.
 
 ## Repository map
 

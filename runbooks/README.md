@@ -69,8 +69,9 @@ Publishing uses the environment's existing OIDC Azure CLI login and the ARM API.
 secrets, public source URLs, storage SAS tokens, PATs, Python packages or Azure CLI
 extensions are required. This publisher targets Azure public cloud.
 
-Before merging this change, rerun `scripts/bootstrap-environment-rbac.sh` yourself as an
-administrator, following the SETUP_TEST.md administrator command block. It updates the
+When setting up the repository or changing its reviewed role definitions, run
+`scripts/bootstrap-environment-rbac.sh` as an administrator, following the
+[SETUP.md administrator command block](../SETUP.md#5-run-administrator-bootstrap). It updates the
 preview role with runtime read access and the environment deployment role with runtime
 read/write, runbook read/write, draft upload, publish and operation status read permissions.
 Account read/write permissions alone do not authorize child runtime resources.
