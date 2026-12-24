@@ -113,6 +113,7 @@ class RunbookTests(unittest.TestCase):
 
     def test_publish_waits_for_correct_content_and_never_starts_jobs(self):
         client = FakeAzure()
+        self.target['location'] = 'eastus2'
         with patch.object(RUNBOOKS.time, 'sleep'):
             RUNBOOKS.publish(self.root, self.load(), SHA, self.target, client)
         self.assertEqual(client.reads, 2)
@@ -124,6 +125,7 @@ class RunbookTests(unittest.TestCase):
         self.assertTrue(all(path.startswith(ACCOUNT + '/runbooks/') for _, path in writes))
         self.assertTrue(writes[-1][1].endswith('/publish'))
         body = client.calls[0][2]
+        self.assertEqual(body['location'], 'eastus2')
         self.assertEqual(body['tags']['SourceCommit'], SHA)
         self.assertEqual(body['tags']['Environment'], 'dev')
 
@@ -167,7 +169,7 @@ class RunbookTests(unittest.TestCase):
         report.write_text(json.dumps({'id': '/subscriptions/test-sub/providers/Microsoft.Resources/deployments/current-run',
             'properties': {'provisioningState': 'Succeeded', 'outputs': {
                 'automationAccountId': {'value': ACCOUNT}, 'resourceGroupName': {'value': 'dev-rg'},
-                'location': {'value': 'eastus'}}}}))
+                'location': {'value': 'eastus'}, 'automationAccountRegion': {'value': 'eastus'}}}}))
         return report
 
     def test_target_comes_from_successful_matching_infrastructure_deployment(self):
@@ -181,17 +183,37 @@ class RunbookTests(unittest.TestCase):
         parameters.write_text(json.dumps({'parameters': {
             'environment': {'value': 'test'},
             'resourceGroups': {'value': [{'name': 'test-rg', 'location': 'eastus'}]},
-            'automationAccountName': {'value': 'test-account'}}}))
+            'automationAccountName': {'value': 'test-account'},
+            'automationAccountLocation': {'value': 'eastus2'}}}))
         data = RUNBOOKS.read_json(report)
         account = ACCOUNT.replace('/dev-rg/', '/test-rg/').replace('/dev-account', '/test-account')
         data['properties']['outputs']['automationAccountId']['value'] = account
         data['properties']['outputs']['resourceGroupName']['value'] = 'test-rg'
+        data['properties']['outputs']['automationAccountRegion']['value'] = 'eastus2'
         report.write_text(json.dumps(data))
         for ref in ('refs/heads/test', 'refs/heads/feature/test/new-resource'):
             with self.subTest(ref=ref), patch.dict(os.environ, {
                     'PARAMETER_FILE': 'infra/bicep/parameters/main.test.bicepparam', 'GITHUB_REF': ref}):
                 target = RUNBOOKS.deployment_target(self.root, 'test', 'test-sub', 'current-run')
-                self.assertEqual(target, {'id': account, 'location': 'eastus', 'environment': 'test'})
+                self.assertEqual(target, {'id': account, 'location': 'eastus2', 'environment': 'test'})
+
+    def test_wrong_account_region_is_rejected(self):
+        report = self.target_evidence()
+        data = RUNBOOKS.read_json(report)
+        data['properties']['outputs']['automationAccountRegion']['value'] = 'eastus2'
+        report.write_text(json.dumps(data))
+        with patch.dict(os.environ, {'PARAMETER_FILE': 'infra/bicep/parameters/main.dev.bicepparam', 'GITHUB_REF': 'refs/heads/dev'}):
+            with self.assertRaisesRegex(ValueError, 'Account region'):
+                RUNBOOKS.deployment_target(self.root, 'development', 'test-sub', 'current-run')
+
+    def test_wrong_resource_group_region_is_rejected(self):
+        report = self.target_evidence()
+        data = RUNBOOKS.read_json(report)
+        data['properties']['outputs']['location']['value'] = 'eastus2'
+        report.write_text(json.dumps(data))
+        with patch.dict(os.environ, {'PARAMETER_FILE': 'infra/bicep/parameters/main.dev.bicepparam', 'GITHUB_REF': 'refs/heads/dev'}):
+            with self.assertRaisesRegex(ValueError, 'Resource group region'):
+                RUNBOOKS.deployment_target(self.root, 'development', 'test-sub', 'current-run')
 
     def test_stale_or_cross_subscription_infrastructure_evidence_is_rejected(self):
         self.target_evidence()

@@ -130,6 +130,7 @@ def deployment_target(root, environment, subscription, deployment_name):
     parameters = read_json(root / f'.build/bicep/parameters/main.{label}.json')['parameters']
     group = parameters['resourceGroups']['value'][0]
     account = parameters['automationAccountName']['value']
+    account_location = parameters.get('automationAccountLocation', {}).get('value', group['location'])
     report = read_json(root / '.build/reports/deployment.json')
     expected_deployment = f'/subscriptions/{subscription}/providers/Microsoft.Resources/deployments/{deployment_name}'
     require(report.get('id', '').lower() == expected_deployment.lower(), 'Deployment evidence belongs to another run/subscription.')
@@ -140,8 +141,9 @@ def deployment_target(root, environment, subscription, deployment_name):
                   f'/providers/Microsoft.Automation/automationAccounts/{account}')
     require(outputs['automationAccountId']['value'].lower() == account_id.lower(), 'Automation Account output does not match this environment.')
     require(outputs['resourceGroupName']['value'] == group['name'], 'Resource group output does not match this environment.')
-    require(outputs['location']['value'] == group['location'], 'Account region does not match this environment.')
-    return {'id': account_id, 'location': group['location'], 'environment': label}
+    require(outputs['location']['value'] == group['location'], 'Resource group region does not match this environment.')
+    require(outputs['automationAccountRegion']['value'] == account_location, 'Account region does not match this environment.')
+    return {'id': account_id, 'location': account_location, 'environment': label}
 
 
 class AzureError(RuntimeError):

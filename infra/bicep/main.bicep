@@ -25,6 +25,10 @@ param tags object = {}
 @maxLength(50)
 param automationAccountName string
 
+@description('Automation Account and runtime region. May differ from the resource group metadata location.')
+@minLength(1)
+param automationAccountLocation string = resourceGroups[0].location
+
 var governanceTags = {
   Environment: environment
   ManagedBy: 'bicep'
@@ -51,7 +55,7 @@ module automationAccount './modules/automation/automationAccount.bicep' = {
   scope: resourceGroup(resourceGroups[0].name)
   params: {
     name: automationAccountName
-    location: resourceGroups[0].location
+    location: automationAccountLocation
     tags: union(tags, resourceGroups[0].?tags ?? {}, governanceTags)
   }
   dependsOn: [groups[0]]
@@ -62,7 +66,7 @@ module runbookRuntimes './modules/runbookAssets/runtimeEnvironments.bicep' = {
   scope: resourceGroup(resourceGroups[0].name)
   params: {
     automationAccountName: automationAccountName
-    location: resourceGroups[0].location
+    location: automationAccountLocation
     tags: union(tags, resourceGroups[0].?tags ?? {}, governanceTags)
     definitions: runbookManifest.runtimeEnvironments
   }
@@ -85,4 +89,5 @@ output location string = groups[0].outputs.location
 output automationAccountId string = automationAccount.outputs.id
 output automationAccountName string = automationAccount.outputs.name
 output automationAccountPrincipalId string = automationAccount.outputs.principalId
+output automationAccountRegion string = automationAccount.outputs.location
 output runbookRuntimeNames array = runbookRuntimes.outputs.names

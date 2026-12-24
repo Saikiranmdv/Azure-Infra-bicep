@@ -8,4 +8,6 @@ param resourceGroups = [
   }
 ]
 param automationAccountName = 'aa-security-automation-test'
+// East US is at its account quota; keep the existing RG metadata location above.
+param automationAccountLocation = 'eastus2'
 param tags = {}

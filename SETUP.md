@@ -8,6 +8,8 @@ again when the reviewed custom roles or environment scopes change.
 ## 1. Prerequisites
 
 - An Azure subscription and Microsoft Entra tenant.
+- Automation Account quota available in each chosen region. Check capacity for all
+  environments; validation/what-if can succeed while creation later hits a quota.
 - An administrator who can register applications/create service principals and
   federated credentials, read service principals, create resource groups, update
   custom roles and assign roles at the subscription/resource-group scopes.
@@ -55,8 +57,12 @@ Review these files before administrator bootstrap:
 | Test | `infra/bicep/parameters/main.test.bicepparam` | `test` | `rg-security-automation-test-bicep` | `aa-security-automation-test` |
 | Production | `infra/bicep/parameters/main.prod.bicepparam` | `production` | `rg-security-automation-prod-bicep` | `aa-security-automation-prod` |
 
-The supplied values use `eastus` and tags `Environment=dev/test/prod`, `ManagedBy=bicep`
-and `Purpose=SecurityAutomation`. Keep each environment's resource names and group
+The supplied groups use `eastus` and tags `Environment=dev/test/prod`, `ManagedBy=bicep`
+and `Purpose=SecurityAutomation`. Accounts default to their group location, but test
+explicitly sets `automationAccountLocation = 'eastus2'` because the current East US
+Automation Account quota is full. The test RG remains in East US; its account, runtimes
+and runbook metadata use East US 2. Bootstrap's RG locations do not change.
+Verify production region capacity separately before promotion. Keep each environment's resource names and group
 separate. Bootstrap reads the first configured group from each compiled parameter
 file; extending an environment to multiple groups requires corresponding RBAC changes.
 This setup uses one subscription; separate subscriptions require changes to variables,
@@ -288,6 +294,7 @@ running deployments not cancelled; newer pending runs may replace older pending 
 | OIDC login fails | Client/tenant/subscription variables; exact issuer, audience and branch/PR/environment subject; service principal existence |
 | Deployment rejected for its branch | Environment branch rules, feature naming, parameter file and compiled environment mapping |
 | Azure validation reports authorization failure | The identity named in the error, its scope, current custom role definitions and RBAC propagation; bootstrap after reviewed role changes |
+| Creation fails with an Automation Account regional quota error | Review existing accounts and subscription quota; request an increase where eligible or select an approved account region with capacity via `automationAccountLocation`. Keep existing RG locations stable. See [Automation quotas](https://learn.microsoft.com/en-us/azure/automation/automation-subscription-limits-faq). |
 | Production approval check fails | A saved nonempty Required reviewers rule, supported repository plan/visibility and Actions read access |
 | Production promotion evidence missing | A successful final `deploy-test.yml` run on branch `test` for the same source commit/content, including runbook publication |
 | Runbook is `Ignore` in Bicep what-if | Review source diffs and runbook reports; the separate publisher owns runbook code |

@@ -31,3 +31,4 @@ resource account 'Microsoft.Automation/automationAccounts@2024-10-23' = {
 output id string = account.id
 output name string = account.name
 output principalId string = account.identity.principalId
+output location string = account.location
