@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "runtimeEnvironments": [
+    {
+      "name": "PowerShell-74",
+      "language": "PowerShell",
+      "version": "7.4",
+      "defaultPackages": {}
+    }
+  ],
+  "runbooks": [
+    {
+      "name": "Get-AutomationDeploymentInfo",
+      "source": "powershell/Get-AutomationDeploymentInfo.ps1",
+      "runtimeEnvironment": "PowerShell-74",
+      "description": "Harmless deployment example. Returns runtime information without accessing Azure resources."
+    }
+  ]
+}

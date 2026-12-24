@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Called after the production environment gate; performs full, fresh preflight.
+# Used by dev, test and production after preflight (and production approval).
 set -euo pipefail
 trap 'printf "ERROR: deployment failed at line %s\n" "$LINENO" >&2' ERR
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
