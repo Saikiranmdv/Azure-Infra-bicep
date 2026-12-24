@@ -27,8 +27,8 @@ function fixture({ target = 'main', head = 'test', mode = 'pull-request', runs, 
   return { args: { github, context, core, mode }, calls, run };
 }
 
-test('feature → dev requires no earlier environment', async () => {
-  const f = fixture({ target: 'dev', head: 'feature/change' });
+test('feature/dev → dev requires no earlier environment', async () => {
+  const f = fixture({ target: 'dev', head: 'feature/dev/change' });
   await verify(f.args);
   assert.equal(f.calls.length, 0);
 });
@@ -40,12 +40,6 @@ test('feature → test is independent of the dev deployment history', async () =
   assert.equal(f.calls.length, 0);
 });
 
-test('dev → test remains available for an explicit initial configuration sync', async () => {
-  const f = fixture({ target: 'test', head: 'dev' });
-  await verify(f.args);
-  assert.equal(f.calls.length, 0);
-});
-
 test('test → main checks the test workflow', async () => {
   const f = fixture({ target: 'main', head: 'test' });
   await verify(f.args);
@@ -53,7 +47,11 @@ test('test → main checks the test workflow', async () => {
   assert.equal(f.calls[0].branch, 'test');
 });
 
-for (const [target, head] of [['main', 'dev'], ['test', 'main'], ['main', 'feature/test/change'], ['dev', 'test']]) {
+for (const [target, head] of [
+  ['main', 'dev'], ['test', 'main'], ['main', 'feature/test/change'], ['dev', 'test'],
+  ['test', 'dev'], ['test', 'feature/dev/change'], ['test', 'feature/change'],
+  ['test', 'feature/test'], ['test', 'feature/test/change/nested'], ['test', 'test'],
+]) {
   test(`blocked promotion path: ${head} → ${target}`, async () => {
     await assert.rejects(verify(fixture({ target, head }).args));
   });

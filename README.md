@@ -4,6 +4,8 @@ Develop a feature from `dev` and validate it in development. When ready, create 
 branch from `test`, apply the selected feature and push `feature/test/<name>` to deploy
 into test. Merge the tested feature back into `test`, then promote `test` to `main`.
 Environments share Bicep modules/runbook sources with separate parameters and identities.
+Initialize the long-lived `test` branch from `main` so it starts with the production
+baseline. Keep it after promotion and add selected features through test feature PRs.
 
 | Branch | GitHub environment | Resource group | Automation Account |
 | --- | --- | --- | --- |
@@ -22,14 +24,14 @@ it does not copy Azure resources, data or secrets between groups.
 | Feature → dev PR | Lint/build, source checks, tests, dev Azure validation and what-if |
 | Merge into dev | Automatically deploy development infrastructure and publish runbooks |
 | Push to feature/test/name | Local checks, then full Azure validation/what-if and test deployment/publication |
-| Feature → test PR | Test parameters are used for validation and what-if; dev readiness is a review decision |
+| Feature/test/name → test PR | Test parameters are used for validation and what-if; dev readiness is a review decision |
 | Merge into test | Deploy/publish the final test branch version, establishing production promotion evidence |
 | Test → main PR | Exact source commit must have a successful test deployment; preview prod parameters |
 | Merge into main | Verify the same repository content passed test, run preflight, require production approval, then deploy/publish |
 
-Feature → main and dev → main PRs are rejected. Feature PRs into dev/test are supported;
-an explicit dev → test sync is also allowed for initial shared configuration. Configure protection on all
-three long-lived branches to require PRs, trusted review and passing checks. Keep production
+Feature → main, dev → main and dev → test PRs are rejected. Test PRs must originate from
+`feature/test/<name>` in this repository; development uses its own feature PRs.
+Configure protection on all three long-lived branches to require PRs, trusted review and passing checks. Keep production
 required reviewers and restrict its environment to main.
 
 Dev-to-test selection is manual. The pipeline does not compare the test feature with the

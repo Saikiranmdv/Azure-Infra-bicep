@@ -25,8 +25,8 @@ async function verify({ github, context, core, mode }) {
       return;
     }
     if (target === 'test') {
-      if (!sameRepository(pr.head.repo?.full_name, repository) || ['test', 'main'].includes(pr.head.ref)) {
-        throw new Error('Test PRs must originate from a feature branch in this repository (or dev for an explicit configuration sync).');
+      if (!sameRepository(pr.head.repo?.full_name, repository) || !/^feature\/test\/[^/]+$/.test(pr.head.ref)) {
+        throw new Error('Test PRs must originate from feature/test/<name> in this repository. Apply selected tested commits instead of merging dev into test.');
       }
       // Dev-to-test selection is manual: a test feature branch can contain only
       // selected changes instead of every experiment currently deployed in dev.

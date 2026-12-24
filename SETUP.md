@@ -29,10 +29,23 @@ custom permissions assigned by bootstrap, including no role-assignment write acc
 
 ## 2. Review branches and infrastructure parameters
 
-The long-lived branches are `dev`, `test` and `main`. Preserve existing branches and
-history. For a new installation, create missing `dev` and `test` branches from the
-same reviewed repository baseline before opening the rollout PRs; do not reset or
-force-push existing branches.
+The long-lived branches are `dev`, `test` and `main`. Initialize `dev` and `test` from
+the reviewed production baseline on `main`. Development features start from `dev`;
+test features start independently from `test` and receive only the selected tested
+commits. Do not merge the entire dev branch into test.
+
+For a new `test` branch, after confirming it does not already exist locally/remotely:
+
+```bash
+git fetch origin
+git switch --no-track -c test origin/main
+git push --set-upstream origin test
+```
+
+Keep `test` after promotion. For an existing branch created from another baseline,
+review its commits, open PRs and deployment history before correcting it. Preserve
+the old tip and coordinate any history replacement; these setup steps do not reset
+or force-push an existing branch.
 
 Review these files before administrator bootstrap:
 
@@ -205,10 +218,14 @@ For an existing repository receiving these pipeline changes:
 
 1. Open the setup feature PR into `dev`, merge after checks pass, and wait for the
    development deployment and runbook publication to succeed.
-2. Open `dev → test` once to synchronize the shared pipeline/configuration. This
-   initial sync is allowed; later test features may select only the desired changes.
-3. Merge into `test` and wait for its validation, what-if, deployment and publication.
-   New test feature branches must start from this updated test baseline.
+2. Create `feature/test/pipeline-setup` from `test`, which was initialized from `main`.
+   Apply only the reviewed pipeline/setup commits and their required dependencies
+   tested in dev. Prefer cherry-picking the selected commits; do not merge dev.
+   Review the complete diff against `test` for unrelated development changes.
+3. Push that feature branch. Once it contains the test workflow, its pushes deploy
+   to test after validation/what-if. Verify it, open `feature/test/pipeline-setup → test`,
+   merge and wait for the final test-branch deployment/publication. Later test
+   features start from this updated test baseline.
 4. Validate the actual behavior in the test account. The pipeline starts no runbook
    jobs. The harmless sample can be run manually with `Environment=test`.
 5. Open `test → main`. Its promotion check requires a successful test-branch
