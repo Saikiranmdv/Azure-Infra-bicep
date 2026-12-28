@@ -58,11 +58,13 @@ Review these files before administrator bootstrap:
 | Production | `infra/bicep/parameters/main.prod.bicepparam` | `production` | `rg-security-automation-prod-bicep` | `aa-security-automation-prod` |
 
 The supplied groups use `eastus` and tags `Environment=dev/test/prod`, `ManagedBy=bicep`
-and `Purpose=SecurityAutomation`. Accounts default to their group location, but test
-explicitly sets `automationAccountLocation = 'eastus2'` because the current East US
-Automation Account quota is full. The test RG remains in East US; its account, runtimes
-and runbook metadata use East US 2. Bootstrap's RG locations do not change.
-Verify production region capacity separately before promotion. Keep each environment's resource names and group
+and `Purpose=SecurityAutomation`. The dev account defaults to its group location;
+test sets `automationAccountLocation = 'eastus2'` and production sets it to `westus`
+to avoid the observed East US account-quota issue. Both RGs remain in East US;
+their account, runtimes and runbook metadata use their selected account region.
+West US had no existing Automation Accounts in this subscription when selected.
+Bootstrap's RG locations do not change. Confirm capacity before deployment because
+validation/what-if do not reserve regional quota. Keep each environment's resource names and group
 separate. Bootstrap reads the first configured group from each compiled parameter
 file; extending an environment to multiple groups requires corresponding RBAC changes.
 This setup uses one subscription; separate subscriptions require changes to variables,

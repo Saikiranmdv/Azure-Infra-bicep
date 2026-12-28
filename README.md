@@ -14,9 +14,10 @@ baseline. Keep it after promotion and add selected features through test feature
 | `feature/test/<name>` | `test` | The same test resource group | The same test Automation Account |
 | `main` | `production` | `rg-security-automation-prod-bicep` | `aa-security-automation-prod` |
 
-Supplied parameters keep the groups in `eastus` in one subscription. Dev/prod accounts
-default to their group location; test sets `automationAccountLocation = 'eastus2'`
-because the subscription's East US Automation Account quota is full. Runtime and
+Supplied parameters keep the groups in `eastus` in one subscription. The dev account
+defaults to its group location; test sets `automationAccountLocation = 'eastus2'`
+and production sets it to `westus` to avoid the observed East US account-quota issue.
+At selection time, this subscription had no Automation Accounts in West US. Runtime and
 runbook regions follow their account. Promotion applies configuration;
 it does not copy Azure resources, data or secrets between groups.
 
