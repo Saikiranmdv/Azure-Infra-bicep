@@ -1,0 +1,27 @@
+name: Verify test deployment before production
+
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify test succeeded for the production code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out the destination commit without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      # Comparing repository trees handles merge/squash commits with different SHAs.
+      # This also protects manual dispatch and direct pushes to main.
+      - name: Require the same code to have deployed successfully in the previous environment
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            await require('./scripts/check-promotion.cjs')({ github, context, core, mode: 'deployment' });

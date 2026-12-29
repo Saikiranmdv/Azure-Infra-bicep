@@ -84,8 +84,9 @@ ensure_role() {
 
 ensure_assignment() {
   local principal_id="$1" role_id="$2" assignment_id attempt
-  assignment_id="$(az role assignment list --scope "$SCOPE" --all \
-    --query "[?principalId=='$principal_id' && ends_with(roleDefinitionId, '/$role_id')].id | [0]" --output tsv)"
+  assignment_id="$(az role assignment list --scope "$SCOPE" --assignee-object-id "$principal_id" \
+    --fill-principal-name false --fill-role-definition-name false \
+    --query "[?ends_with(roleDefinitionId, '/$role_id')].id | [0]" --output tsv)"
   [[ -z "$assignment_id" ]] || return 0
   # New service principals and roles can need time to propagate. Retry a bounded number
   # of times and fail the bootstrap if Azure still rejects the assignment.
